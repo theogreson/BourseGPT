@@ -18,9 +18,9 @@ Last review: 2026-11-15.
 - [x] `archive/cse-data/info.csv` → `data/info.csv` (reference file); `archive/` deleted.
       T2S added to the reference (it was on TradingView but missing from `info.csv`).
 - [x] Pin dependencies → `requirements.lock` (`pip freeze`).
-- [ ] First commit.
+- [x] First commit (`b678ca2`, 22 files; only `data/info.csv` + manifests tracked from `data/`).
 
-**Done when:** `git status` is clean, `pytest -q` passes, nothing personal or generated is tracked.
+**Done when:** `git status` is clean, `pytest -q` passes, nothing personal or generated is tracked. ✅ 2026-11-15
 
 ---
 
