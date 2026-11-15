@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Market data: regenerate with `python -m app.data.tradingview`.
+# Reference and provenance files are tracked.
+data/**/*.csv
+!data/info.csv
+!data/**/_manifest.csv
+!data/**/_quality.csv
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Agent tooling
+.claude/
+.agents/

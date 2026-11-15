@@ -1,0 +1,142 @@
+# BourseGPT — TODO (ordered by priority)
+
+Work top to bottom. Each block has a "done when" check so a step is not half-finished.
+Last review: 2026-11-15.
+
+---
+
+## 1. Repo hygiene (do first, ~30 min)
+
+- [x] Move `lettre de recommandation ensicaen.txt` out of the project folder (now in `../`).
+- [x] `git init` at the project root (branch `main`).
+- [x] Add `.gitignore`: `.venv/`, `*.egg-info/`, `.pytest_cache/`, `__pycache__/`, `.env`,
+      `data/**/*.csv` **except** `data/info.csv` and `data/**/_manifest.csv`.
+- [x] Delete the 10 duplicate root CSVs (`*_tradingview_2026-10-22.csv`) — every row is in
+      `data/stock/` / `data/index/`. Note: BOA differs by a constant 2.3 % on all columns —
+      TradingView back-adjusted the whole history for a corporate action after 2026-10-22.
+      Lesson recorded for block 7: TradingView series are **adjusted and can change retroactively**.
+- [x] `archive/cse-data/info.csv` → `data/info.csv` (reference file); `archive/` deleted.
+      T2S added to the reference (it was on TradingView but missing from `info.csv`).
+- [x] Pin dependencies → `requirements.lock` (`pip freeze`).
+- [ ] First commit.
+
+**Done when:** `git status` is clean, `pytest -q` passes, nothing personal or generated is tracked.
+
+---
+
+## 2. Liquidity-aware validation (biggest credibility fix, 1–2 days)
+
+Problem: TradingView emits a bar only on days with a trade. Median stock has 78 % of business
+days; NEJ/BAL/UMR/DRI have 8–15 %. The risk engine currently treats every row as one trading day.
+
+- [ ] `app/data/calendar.py`: BVC business-day calendar (Mon–Fri minus Moroccan public holidays;
+      start with weekends only and document the limitation).
+- [ ] In `validation.py` add to `ValidationReport`:
+  - `coverage` = rows ÷ expected business days in the span
+  - `gaps_over_7d`, `max_gap_days`
+  - `zero_return_share`
+  - `zero_volume_with_price_change` count
+  - `liquidity_status` ∈ {`LIQUID`, `THIN`, `ILLIQUID`} with documented thresholds
+- [ ] Add tests for each new check using tiny hand-built frames.
+- [ ] Run the validator over `data/stock/*.csv` and `data/index/*.csv`; store the result as
+      `data/stock/_quality.csv` / `data/index/_quality.csv`.
+
+**Done when:** NEJ is flagged `ILLIQUID`, ATW is `LIQUID`, and the thresholds are written in the docstring.
+
+---
+
+## 3. Make the risk engine refuse bad inputs (1 day)
+
+- [ ] `summarize_risk` takes the `ValidationReport` (or coverage) and **raises / returns
+      `UNAVAILABLE`** when coverage < threshold or observations < minimum (e.g. 250).
+- [ ] Set `np.quantile(..., method="lower")` for historical VaR (or another method) and
+      document it in the docstring.
+- [ ] Parametric VaR: use zero mean for 1-day horizon (document), replace the Winitzki
+      inverse-erf with `scipy.stats.norm.ppf`.
+- [ ] Every `RiskSummary` carries: method, confidence, horizon (1 day), window
+      (first/last date), observation count, return convention (simple), data status.
+- [ ] Replace the self-referential test values with a **hand-computed fixture**
+      (10–20 returns, VaR/vol/drawdown computed independently in a spreadsheet or by hand).
+
+**Done when:** tests assert independently computed numbers, and `summarize_risk(NEJ)` does not
+return a VaR.
+
+---
+
+## 4. Dashboard on top of `data/` (half a day)
+
+- [ ] Read instruments from `data/reference/instruments.csv` + `data/*/_manifest.csv`
+      (drop the root glob).
+- [ ] Sidebar: pick **Stock** or **Index**, show full name, last date, coverage badge,
+      liquidity status.
+- [ ] Compute Bollinger bands on the **full** series, then slice to the selected period
+      (currently the first `window` days of any period have no bands).
+- [ ] Add file mtime to the `st.cache_data` key so re-downloads show up without restart.
+- [ ] Show the `RiskSummary` metadata (window, n, method) next to the metrics.
+- [ ] Comparison panel: allow any index, not only MASI; compute correlation on a
+      common-calendar basis (reindex both to business days, keep only days where both traded).
+
+**Done when:** every instrument in `data/` is selectable and an illiquid one shows a clear
+"risk metrics unavailable" state instead of numbers.
+
+---
+
+## 5. VaR backtest (1 day — strongest portfolio piece)
+
+- [ ] `app/risk/backtest.py`: rolling-window historical VaR (e.g. 250-day window, 1-day ahead),
+      count exceedances, Kupiec POF test, report evaluation period and n.
+- [ ] Run on MASI, ATW, IAM, BCP; store results in `docs/backtest_results.md`
+      with the exact parameters used.
+- [ ] Dashboard tab showing exceedances over time.
+
+**Done when:** you can state "95 % VaR on ATW, 250-day window, 2013–2026: X exceedances
+expected, Y observed, Kupiec p = Z".
+
+---
+
+## 6. Portfolio & cross-sectional analysis (2 days)
+
+- [ ] `app/risk/portfolio.py`: align returns on a common calendar, user weights
+      (validate sum = 1), portfolio returns, vol, VaR, drawdown.
+- [ ] Correlation matrix limited to `LIQUID` instruments; display the common period and n.
+- [ ] Sector view: each stock vs its sector index from `instruments.csv` (needs a `sector`
+      column — add it).
+
+---
+
+## 7. Data layer tidy-up (1 day)
+
+- [ ] `MarketDataProvider` interface; `TradingViewProvider` wraps `tradingview.py`.
+- [ ] `instruments.csv`: add `sector`, `currency` (MAD), `isin`, `listing_date`;
+      add the extra TradingView symbols (stocks: T2S, NRJ, LPH, DIS, DLM, SAM;
+      indices: MADX, MADXD, MADXE, MADXR, MADRN, MS20R, MS20RN, EEE, SAC).
+- [ ] Incremental update mode: download only bars after the manifest's `last_date`.
+- [ ] Document TradingView usage limits / terms in `docs/data_sources.md`.
+
+---
+
+## 8. Docs honesty pass (half a day)
+
+- [ ] Keep `BourseGPT_Project_Overview_and_Roadmap.md` as the single roadmap;
+      delete or move `boursegpt_project_architecture.md` to `docs/archive/`
+      (it promises real-time ticks, order books, GBM synthetic fallback, IsolationForest,
+      Qdrant/LangGraph — none planned for now).
+- [ ] README: remove the "119 CSV files validated" claim; describe `data/` layout, the
+      download command, the liquidity caveat, and what is **not** implemented.
+- [ ] Never implement the synthetic-data fallback in the risk path.
+
+---
+
+## 9. Engineering quality (half a day)
+
+- [ ] `ruff` + `mypy` config in `pyproject.toml`, `pre-commit` hook.
+- [ ] GitHub Actions: `pytest` on push.
+- [ ] Fix pandas 3 deprecation warnings.
+
+---
+
+## 10. Later — only after 1–9 are green
+
+- [ ] FastAPI: `/health`, `/market/prices/{symbol}`, `/risk/summary/{symbol}` with Pydantic
+      models exposing data status.
+- [ ] RAG prototype on 5–10 AMMC reports with page-level citations and an abstention test set.

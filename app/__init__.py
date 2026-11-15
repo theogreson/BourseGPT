@@ -1,0 +1,1 @@
+"""BourseGPT application package."""
