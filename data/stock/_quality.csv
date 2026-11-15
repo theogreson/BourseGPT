@@ -1,0 +1,79 @@
+symbol,file,rows,duplicate_dates,missing_values,invalid_prices,inconsistent_ohlc,first_date,last_date,expected_days,missing_days,off_calendar_days,coverage,gaps_over_7d,max_gap_days,zero_return_share,zero_volume_price_moves,liquidity_status,calendar_source,warnings,is_valid
+ADH,ADH.csv,3626,0,0,0,0,2012-03-26,2026-11-13,3628,2,0,0.9994,0,7,0.0794,0,LIQUID,reference,,True
+ADI,ADI.csv,3601,0,0,0,0,2012-03-26,2026-11-13,3628,27,0,0.9926,0,7,0.0786,0,LIQUID,reference,,True
+AFI,AFI.csv,2442,0,0,0,0,2012-03-26,2026-11-13,3628,1186,0,0.6731,73,64,0.2704,0,THIN,reference,"Thinly traded series: 67% of trading days observed, 27% zero returns. Interpret daily risk metrics with caution.",True
+AFM,AFM.csv,2451,0,0,0,0,2015-12-15,2026-11-09,2704,253,0,0.9064,14,17,0.4278,0,ILLIQUID,reference,"Illiquid series: 91% of trading days observed, 43% zero returns, max gap 17 days. Daily risk metrics are not meaningful.",True
+AGM,AGM.csv,955,0,0,0,0,2012-04-04,2026-11-05,3616,2661,0,0.2641,215,54,0.2107,0,ILLIQUID,reference,"Illiquid series: 26% of trading days observed, 21% zero returns, max gap 54 days. Daily risk metrics are not meaningful.",True
+AKT,AKT.csv,965,0,0,0,0,2022-12-14,2026-11-13,965,0,0,1.0,0,6,0.0654,0,LIQUID,reference,,True
+ALM,ALM.csv,1860,0,0,0,0,2012-03-27,2026-11-13,3627,1767,0,0.5128,108,46,0.2082,1,THIN,reference,"Thinly traded series: 51% of trading days observed, 21% zero returns. Interpret daily risk metrics with caution. | 1 price changes occurred on zero-volume days.",True
+ARD,ARD.csv,1388,0,0,0,0,2020-12-14,2026-11-13,1469,81,0,0.9449,0,6,0.1572,0,LIQUID,reference,,True
+ATH,ATH.csv,3103,0,0,0,0,2012-03-26,2026-11-13,3628,525,0,0.8553,11,13,0.1464,0,LIQUID,reference,,True
+ATL,ATL.csv,3530,0,0,0,0,2012-03-26,2026-11-13,3628,98,0,0.973,0,7,0.1224,0,LIQUID,reference,,True
+ATW,ATW.csv,3622,0,0,0,0,2012-03-26,2026-11-13,3628,6,0,0.9983,0,7,0.1152,0,LIQUID,reference,,True
+BAL,BAL.csv,451,0,0,0,0,2012-04-19,2026-10-30,3602,3151,0,0.1252,93,1448,0.3311,0,ILLIQUID,reference,"Illiquid series: 13% of trading days observed, 33% zero returns, max gap 1448 days. Daily risk metrics are not meaningful.",True
+BCI,BCI.csv,2408,0,0,0,0,2013-02-22,2026-11-13,3402,994,0,0.7078,28,25,0.1649,0,THIN,reference,"Thinly traded series: 71% of trading days observed, 16% zero returns. Interpret daily risk metrics with caution.",True
+BCP,BCP.csv,3591,0,0,0,0,2012-03-26,2026-11-13,3628,37,0,0.9898,2,10,0.1627,0,LIQUID,reference,,True
+BOA,BOA.csv,1621,0,0,0,0,2020-03-23,2026-11-13,1648,27,0,0.9836,0,6,0.1994,0,LIQUID,reference,,True
+CAP,CAP.csv,228,0,0,0,0,2025-12-08,2026-11-13,228,0,0,1.0,0,6,0.0925,0,LIQUID,reference,,True
+CDM,CDM.csv,1694,0,0,0,0,2012-03-26,2026-11-13,3628,1934,0,0.4669,115,45,0.1796,0,ILLIQUID,reference,"Illiquid series: 47% of trading days observed, 18% zero returns, max gap 45 days. Daily risk metrics are not meaningful.",True
+CFG,CFG.csv,713,0,0,0,0,2023-12-18,2026-11-13,713,0,0,1.0,0,6,0.111,0,LIQUID,reference,,True
+CIH,CIH.csv,3238,0,0,0,0,2012-03-26,2026-11-13,3628,390,0,0.8925,4,13,0.1242,0,LIQUID,reference,,True
+CMA,CMA.csv,2953,0,0,0,0,2012-03-27,2026-11-13,3627,674,0,0.8142,14,35,0.1633,0,THIN,reference,"Thinly traded series: 81% of trading days observed, 16% zero returns. Interpret daily risk metrics with caution.",True
+CMG,CMG.csv,469,0,0,0,0,2024-12-16,2026-11-13,469,0,0,1.0,0,6,0.0641,0,LIQUID,reference,,True
+CMT,CMT.csv,3094,0,0,0,0,2012-03-26,2026-11-13,3628,534,0,0.8528,5,62,0.1284,0,LIQUID,reference,,True
+COL,COL.csv,2988,0,0,0,0,2012-03-26,2026-11-13,3628,640,0,0.8236,9,19,0.1326,0,THIN,reference,"Thinly traded series: 82% of trading days observed, 13% zero returns. Interpret daily risk metrics with caution.",True
+CRS,CRS.csv,2410,0,0,0,0,2012-03-26,2026-11-13,3628,1218,0,0.6643,58,21,0.166,0,THIN,reference,"Thinly traded series: 66% of trading days observed, 17% zero returns. Interpret daily risk metrics with caution.",True
+CSR,CSR.csv,3208,0,0,0,0,2012-03-26,2026-11-13,3628,420,0,0.8842,16,21,0.1428,0,LIQUID,reference,,True
+CTM,CTM.csv,2399,0,0,0,0,2012-03-26,2026-11-13,3628,1229,0,0.6612,47,16,0.1522,0,THIN,reference,"Thinly traded series: 66% of trading days observed, 15% zero returns. Interpret daily risk metrics with caution.",True
+DHO,DHO.csv,3294,0,0,0,0,2012-03-26,2026-11-13,3628,334,0,0.9079,6,12,0.1288,0,LIQUID,reference,,True
+DRI,DRI.csv,387,0,0,0,0,2016-03-30,2026-10-30,2627,2240,0,0.1473,124,300,0.228,0,ILLIQUID,reference,"Illiquid series: 15% of trading days observed, 23% zero returns, max gap 300 days. Daily risk metrics are not meaningful.",True
+DWY,DWY.csv,2289,0,0,0,0,2016-03-31,2026-11-13,2635,346,0,0.8687,7,18,0.1224,0,LIQUID,reference,,True
+DYT,DYT.csv,1049,0,0,0,0,2022-07-20,2026-11-13,1068,19,0,0.9822,0,7,0.0983,0,LIQUID,reference,,True
+EQD,EQD.csv,1519,0,0,0,0,2012-03-26,2026-11-09,3624,2105,0,0.4192,138,67,0.226,0,ILLIQUID,reference,"Illiquid series: 42% of trading days observed, 23% zero returns, max gap 67 days. Daily risk metrics are not meaningful.",True
+FBR,FBR.csv,2685,0,0,0,0,2012-03-26,2026-11-13,3628,943,0,0.7401,35,20,0.0846,0,THIN,reference,"Thinly traded series: 74% of trading days observed, 8% zero returns. Interpret daily risk metrics with caution.",True
+GAZ,GAZ.csv,2023,0,0,0,0,2012-03-26,2026-11-13,3628,1605,0,0.5576,99,24,0.1983,0,THIN,reference,"Thinly traded series: 56% of trading days observed, 20% zero returns. Interpret daily risk metrics with caution.",True
+GTM,GTM.csv,222,0,0,0,0,2025-12-16,2026-11-13,222,0,0,1.0,0,6,0.0407,0,LIQUID,reference,,True
+HPS,HPS.csv,2670,0,0,0,0,2012-03-26,2026-11-13,3628,958,0,0.7359,33,22,0.1634,0,THIN,reference,"Thinly traded series: 74% of trading days observed, 16% zero returns. Interpret daily risk metrics with caution.",True
+IAM,IAM.csv,3617,0,0,0,0,2012-03-26,2026-11-13,3628,11,0,0.997,1,12,0.0998,0,LIQUID,reference,,True
+IBC,IBC.csv,1752,0,0,0,0,2016-03-18,2026-11-13,2644,892,0,0.6626,38,23,0.1393,0,THIN,reference,"Thinly traded series: 66% of trading days observed, 14% zero returns. Interpret daily risk metrics with caution.",True
+IMO,IMO.csv,1954,0,0,0,0,2018-05-14,2026-11-13,2105,151,0,0.9283,0,7,0.1884,0,LIQUID,reference,,True
+INV,INV.csv,2319,0,0,0,0,2012-03-26,2026-11-13,3628,1309,0,0.6392,71,17,0.154,0,THIN,reference,"Thinly traded series: 64% of trading days observed, 15% zero returns. Interpret daily risk metrics with caution.",True
+JET,JET.csv,2551,0,0,0,0,2015-03-31,2026-11-13,2882,331,0,0.8851,12,19,0.0835,0,LIQUID,reference,,True
+LBV,LBV.csv,2621,0,0,0,0,2012-03-27,2026-11-13,3627,1006,0,0.7226,39,20,0.2279,0,THIN,reference,"Thinly traded series: 72% of trading days observed, 23% zero returns. Interpret daily risk metrics with caution.",True
+LES,LES.csv,2834,0,0,0,0,2012-03-27,2026-11-13,3627,793,0,0.7814,26,13,0.2238,0,THIN,reference,"Thinly traded series: 78% of trading days observed, 22% zero returns. Interpret daily risk metrics with caution.",True
+LHM,LHM.csv,2381,0,0,0,0,2016-07-15,2026-11-13,2562,181,0,0.9294,2,12,0.1311,0,LIQUID,reference,,True
+M2M,M2M.csv,2187,0,0,0,0,2012-03-27,2026-11-13,3627,1440,0,0.603,68,64,0.1285,0,THIN,reference,"Thinly traded series: 60% of trading days observed, 13% zero returns. Interpret daily risk metrics with caution.",True
+MAB,MAB.csv,857,0,0,0,0,2012-03-27,2026-11-13,3627,2770,0,0.2363,181,100,0.2196,0,ILLIQUID,reference,"Illiquid series: 24% of trading days observed, 22% zero returns, max gap 100 days. Daily risk metrics are not meaningful.",True
+MDP,MDP.csv,3326,0,0,0,0,2012-03-26,2026-11-13,3628,302,0,0.9168,5,132,0.0644,0,LIQUID,reference,,True
+MIC,MIC.csv,2676,0,0,0,0,2013-02-22,2026-11-12,3401,725,0,0.7868,12,18,0.1387,0,THIN,reference,"Thinly traded series: 79% of trading days observed, 14% zero returns. Interpret daily risk metrics with caution.",True
+MLE,MLE.csv,728,0,0,0,0,2012-03-30,2026-11-13,3624,2896,0,0.2009,192,280,0.2462,0,ILLIQUID,reference,"Illiquid series: 20% of trading days observed, 25% zero returns, max gap 280 days. Daily risk metrics are not meaningful.",True
+MNG,MNG.csv,3354,0,0,0,0,2012-03-26,2026-11-13,3628,274,0,0.9245,4,10,0.1166,0,LIQUID,reference,,True
+MOX,MOX.csv,1463,0,0,0,0,2012-03-27,2026-11-12,3626,2163,0,0.4035,148,109,0.1833,0,ILLIQUID,reference,"Illiquid series: 40% of trading days observed, 18% zero returns, max gap 109 days. Daily risk metrics are not meaningful.",True
+MSA,MSA.csv,2553,0,0,0,0,2016-07-20,2026-11-13,2559,6,0,0.9977,0,7,0.0937,0,LIQUID,reference,,True
+MUT,MUT.csv,1931,0,0,0,0,2018-12-18,2026-11-13,1961,30,0,0.9847,0,7,0.1472,0,LIQUID,reference,,True
+NEJ,NEJ.csv,302,0,0,0,0,2012-03-29,2026-09-21,3587,3285,0,0.0842,140,374,0.2226,0,ILLIQUID,reference,"Illiquid series: 8% of trading days observed, 22% zero returns, max gap 374 days. Daily risk metrics are not meaningful.",True
+NKL,NKL.csv,2009,0,0,0,0,2016-03-10,2026-11-13,2650,641,0,0.7581,34,20,0.1061,0,THIN,reference,"Thinly traded series: 76% of trading days observed, 11% zero returns. Interpret daily risk metrics with caution.",True
+OUL,OUL.csv,653,0,0,0,0,2013-02-22,2026-11-02,3394,2741,0,0.1924,174,76,0.2086,0,ILLIQUID,reference,"Illiquid series: 19% of trading days observed, 21% zero returns, max gap 76 days. Daily risk metrics are not meaningful.",True
+PRO,PRO.csv,1159,0,0,0,0,2012-03-26,2026-11-11,3626,2467,0,0.3196,187,93,0.1917,0,ILLIQUID,reference,"Illiquid series: 32% of trading days observed, 19% zero returns, max gap 93 days. Daily risk metrics are not meaningful.",True
+RDS,RDS.csv,2925,0,0,0,0,2014-12-18,2026-11-13,2953,28,0,0.9905,0,7,0.0752,0,LIQUID,reference,,True
+REB,REB.csv,580,0,0,0,0,2012-03-27,2026-11-12,3626,3046,0,0.16,123,342,0.2677,0,ILLIQUID,reference,"Illiquid series: 16% of trading days observed, 27% zero returns, max gap 342 days. Daily risk metrics are not meaningful.",True
+RIS,RIS.csv,3132,0,0,0,0,2012-03-26,2026-11-13,3628,496,0,0.8633,9,27,0.1246,0,LIQUID,reference,,True
+S2M,S2M.csv,2468,0,0,0,0,2012-03-26,2026-11-13,3628,1160,0,0.6803,53,53,0.1253,0,THIN,reference,"Thinly traded series: 68% of trading days observed, 13% zero returns. Interpret daily risk metrics with caution.",True
+SAH,SAH.csv,1917,0,0,0,0,2014-04-02,2026-11-13,3129,1212,0,0.6127,38,88,0.2025,0,THIN,reference,"Thinly traded series: 61% of trading days observed, 20% zero returns. Interpret daily risk metrics with caution.",True
+SBM,SBM.csv,1749,0,0,0,0,2012-03-28,2026-11-12,3625,1876,0,0.4825,112,45,0.2374,0,ILLIQUID,reference,"Illiquid series: 48% of trading days observed, 24% zero returns, max gap 45 days. Daily risk metrics are not meaningful.",True
+SID,SID.csv,3314,0,0,0,0,2012-03-26,2026-11-13,3628,314,0,0.9135,5,11,0.0758,0,LIQUID,reference,,True
+SLF,SLF.csv,2309,0,0,0,0,2012-03-26,2026-11-13,3628,1319,0,0.6364,63,26,0.2886,0,THIN,reference,"Thinly traded series: 64% of trading days observed, 29% zero returns. Interpret daily risk metrics with caution.",True
+SMI,SMI.csv,2241,0,0,0,0,2012-03-28,2026-11-13,3626,1385,0,0.618,73,42,0.1125,0,THIN,reference,"Thinly traded series: 62% of trading days observed, 11% zero returns. Interpret daily risk metrics with caution.",True
+SNA,SNA.csv,3363,0,0,0,0,2012-03-26,2026-11-13,3628,265,0,0.927,3,8,0.1419,0,LIQUID,reference,,True
+SNP,SNP.csv,3557,0,0,0,0,2012-03-26,2026-11-13,3628,71,0,0.9804,1,25,0.0681,0,LIQUID,reference,,True
+SOT,SOT.csv,1459,0,0,0,0,2012-03-26,2026-11-13,3628,2169,0,0.4021,132,111,0.1838,0,ILLIQUID,reference,"Illiquid series: 40% of trading days observed, 18% zero returns, max gap 111 days. Daily risk metrics are not meaningful.",True
+SRM,SRM.csv,1741,0,0,0,0,2012-03-26,2026-11-04,3622,1881,0,0.4807,115,128,0.1908,0,ILLIQUID,reference,"Illiquid series: 48% of trading days observed, 19% zero returns, max gap 128 days. Daily risk metrics are not meaningful.",True
+STR,STR.csv,3080,0,0,0,0,2012-03-26,2026-11-13,3628,548,0,0.849,14,13,0.087,0,THIN,reference,"Thinly traded series: 85% of trading days observed, 9% zero returns. Interpret daily risk metrics with caution.",True
+T2S,T2S.csv,72,0,0,0,0,2026-07-27,2026-11-13,72,0,0,1.0,0,5,0.0282,0,LIQUID,reference,,True
+TGC,TGC.csv,1216,0,0,0,0,2021-12-16,2026-11-13,1218,2,0,0.9984,0,6,0.0774,0,LIQUID,reference,,True
+TMA,TMA.csv,2571,0,0,0,0,2015-06-01,2026-11-13,2839,268,0,0.9056,1,8,0.1304,0,LIQUID,reference,,True
+TQM,TQM.csv,2814,0,0,0,0,2014-10-27,2026-11-13,2989,175,0,0.9415,1,8,0.1394,0,LIQUID,reference,,True
+UMR,UMR.csv,545,0,0,0,0,2012-03-28,2026-10-09,3602,3057,0,0.1513,149,160,0.3438,0,ILLIQUID,reference,"Illiquid series: 15% of trading days observed, 34% zero returns, max gap 160 days. Daily risk metrics are not meaningful.",True
+VCN,VCN.csv,325,0,0,0,0,2025-07-15,2026-11-13,325,0,0,1.0,0,6,0.071,0,LIQUID,reference,,True
+WAA,WAA.csv,2217,0,0,0,0,2012-03-26,2026-11-13,3628,1411,0,0.6111,56,20,0.1986,0,THIN,reference,"Thinly traded series: 61% of trading days observed, 20% zero returns. Interpret daily risk metrics with caution.",True
+ZDJ,ZDJ.csv,950,0,0,0,0,2012-03-26,2026-11-13,3628,2678,0,0.2619,144,270,0.1644,0,ILLIQUID,reference,"Illiquid series: 26% of trading days observed, 16% zero returns, max gap 270 days. Daily risk metrics are not meaningful.",True

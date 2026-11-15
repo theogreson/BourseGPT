@@ -6,6 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from app.data.calendar import reference_calendar
 from app.data.normalization import load_market_csv
 from app.data.validation import validate_market_data
 from app.risk.metrics import bollinger_bands, daily_returns, summarize_risk
@@ -22,8 +23,8 @@ TRADINGVIEW_FILES = sorted(
 
 @st.cache_data(show_spinner=False)
 def load_instrument(path_string: str, symbol: str) -> tuple[pd.DataFrame, object]:
-    data = load_market_csv(path_string, symbol=symbol, source="TradingView CSV")
-    report = validate_market_data(data)
+    data = load_market_csv(path_string, symbol=symbol, source="TradingView")
+    report = validate_market_data(data, calendar=reference_calendar(MASI_FILE))
     return data, report
 
 
@@ -88,6 +89,9 @@ def _display_quality(report: object, masi_report: object, data: pd.DataFrame, pa
                 "fichier_action": path.name,
                 "dernière_observation_action": data.index.max().strftime("%Y-%m-%d"),
                 "observations_action": len(data),
+                "couverture_calendrier": f"{report.coverage:.0%} ({report.missing_days} séances manquantes, {report.calendar_source})",
+                "liquidité": report.liquidity_status,
+                "rendements_nuls": f"{report.zero_return_share:.0%}",
                 "validation_action": "valide" if report.is_valid else "échec",
                 "validation_MASI": "valide" if masi_report.is_valid else "échec",
             }

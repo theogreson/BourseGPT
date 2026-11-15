@@ -29,19 +29,22 @@ Last review: 2026-11-15.
 Problem: TradingView emits a bar only on days with a trade. Median stock has 78 % of business
 days; NEJ/BAL/UMR/DRI have 8–15 %. The risk engine currently treats every row as one trading day.
 
-- [ ] `app/data/calendar.py`: BVC business-day calendar (Mon–Fri minus Moroccan public holidays;
-      start with weekends only and document the limitation).
-- [ ] In `validation.py` add to `ValidationReport`:
-  - `coverage` = rows ÷ expected business days in the span
-  - `gaps_over_7d`, `max_gap_days`
+- [x] `app/data/calendar.py`: two calendars — **reference** (dates on which the MASI printed,
+      i.e. the empirical BVC calendar, 3,628 sessions) and **rule-based** fallback
+      (weekdays minus fixed holidays; misses the ~6 moving Islamic holidays/yr — documented).
+- [x] In `validation.py` add to `ValidationReport`:
+  - `coverage` = observed calendar days ÷ expected trading days in the span
+  - `missing_days`, `off_calendar_days`, `gaps_over_7d`, `max_gap_days`
   - `zero_return_share`
-  - `zero_volume_with_price_change` count
-  - `liquidity_status` ∈ {`LIQUID`, `THIN`, `ILLIQUID`} with documented thresholds
-- [ ] Add tests for each new check using tiny hand-built frames.
-- [ ] Run the validator over `data/stock/*.csv` and `data/index/*.csv`; store the result as
-      `data/stock/_quality.csv` / `data/index/_quality.csv`.
+  - `zero_volume_price_moves` count
+  - `liquidity_status` ∈ {`LIQUID`, `THIN`, `ILLIQUID`, `INSUFFICIENT`}; thresholds in the module docstring
+- [x] Tests for each new check using tiny hand-built frames (`tests/test_validation.py`).
+- [x] `python -m app.data.quality` writes `data/stock/_quality.csv` / `data/index/_quality.csv`.
+      Result 2026-11-15: stocks 37 LIQUID / 23 THIN / 18 ILLIQUID; indices 28 / 2 / 2
+      (BOISS, PHARM flagged ILLIQUID: ~45 % zero-return days).
 
 **Done when:** NEJ is flagged `ILLIQUID`, ATW is `LIQUID`, and the thresholds are written in the docstring.
+✅ 2026-11-15 — NEJ: coverage 8 %, ILLIQUID; ATW: coverage 99.8 %, LIQUID.
 
 ---
 
