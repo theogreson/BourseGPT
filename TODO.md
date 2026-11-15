@@ -50,19 +50,21 @@ days; NEJ/BAL/UMR/DRI have 8–15 %. The risk engine currently treats every row 
 
 ## 3. Make the risk engine refuse bad inputs (1 day)
 
-- [ ] `summarize_risk` takes the `ValidationReport` (or coverage) and **raises / returns
-      `UNAVAILABLE`** when coverage < threshold or observations < minimum (e.g. 250).
-- [ ] Set `np.quantile(..., method="lower")` for historical VaR (or another method) and
-      document it in the docstring.
-- [ ] Parametric VaR: use zero mean for 1-day horizon (document), replace the Winitzki
-      inverse-erf with `scipy.stats.norm.ppf`.
-- [ ] Every `RiskSummary` carries: method, confidence, horizon (1 day), window
-      (first/last date), observation count, return convention (simple), data status.
-- [ ] Replace the self-referential test values with a **hand-computed fixture**
-      (10–20 returns, VaR/vol/drawdown computed independently in a spreadsheet or by hand).
+- [x] `summarize_risk(close, liquidity_status=...)` returns `status` OK / CAUTION (THIN) /
+      UNAVAILABLE (ILLIQUID, INSUFFICIENT, or < 250 returns) with `reasons`; metrics are `None`
+      when unavailable.
+- [x] Historical VaR uses `np.quantile(..., method="lower")` (no interpolation), documented.
+- [x] Parametric VaR: zero mean, `scipy.stats.norm.ppf`; 95 % and 99 % both reported.
+- [x] `RiskSummary` carries window start/end, observations, return convention, horizon,
+      annualisation, both VaR methods, liquidity status.
+- [x] Hand-computed fixture in `tests/test_risk_reference.py` (10 returns, arithmetic in the docstring).
+- [x] Dashboard: liquidity is assessed on the **selected window**; UNAVAILABLE shows an error
+      instead of numbers; conventions shown under the metrics.
 
 **Done when:** tests assert independently computed numbers, and `summarize_risk(NEJ)` does not
-return a VaR.
+return a VaR. ✅ 2026-11-15 — NEJ, BOISS → UNAVAILABLE; GTM → UNAVAILABLE (221 returns).
+Observation: on ATW/IAM/MASI historical VaR 99 % > parametric 99 % (fat tails) — the normal
+model under-states tail risk; motivates the block 5 backtest.
 
 ---
 

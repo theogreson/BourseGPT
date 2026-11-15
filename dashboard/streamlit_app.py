@@ -22,9 +22,14 @@ TRADINGVIEW_FILES = sorted(
 
 
 @st.cache_data(show_spinner=False)
+def _calendar() -> pd.DatetimeIndex | None:
+    return reference_calendar(MASI_FILE)
+
+
+@st.cache_data(show_spinner=False)
 def load_instrument(path_string: str, symbol: str) -> tuple[pd.DataFrame, object]:
     data = load_market_csv(path_string, symbol=symbol, source="TradingView")
-    report = validate_market_data(data, calendar=reference_calendar(MASI_FILE))
+    report = validate_market_data(data, calendar=_calendar())
     return data, report
 
 
@@ -70,7 +75,8 @@ def main() -> None:
     if len(filtered) < 3:
         st.warning("La période sélectionnée contient trop peu d'observations pour calculer le risque.")
         return
-    risk = summarize_risk(filtered["close"])
+    window_report = validate_market_data(filtered, calendar=_calendar())
+    risk = summarize_risk(filtered["close"], liquidity_status=window_report.liquidity_status)
     returns = daily_returns(filtered["close"])
     bands = bollinger_bands(filtered["close"], window=window)
 
@@ -103,13 +109,26 @@ def _display_quality(report: object, masi_report: object, data: pd.DataFrame, pa
 
 
 def _display_metrics(risk: object, confidence: float) -> None:
-    var = risk.historical_var_95 if confidence == 0.95 else risk.historical_var_99
+    if risk.status == "UNAVAILABLE":
+        st.error("Métriques de risque indisponibles : " + " ".join(risk.reasons))
+        st.caption(f"{risk.observations:,} rendements observés du {risk.window_start} au {risk.window_end}.")
+        return
+    if risk.status == "CAUTION":
+        st.warning("À interpréter avec prudence : " + " ".join(risk.reasons))
+    hist = risk.historical_var_95 if confidence == 0.95 else risk.historical_var_99
+    param = risk.parametric_var_95 if confidence == 0.95 else risk.parametric_var_99
     columns = st.columns(5)
     columns[0].metric("Observations", f"{risk.observations:,}")
     columns[1].metric("Volatilité annualisée", f"{risk.annualized_volatility:.2%}")
-    columns[2].metric(f"VaR historique {confidence:.0%}", f"{var:.2%}")
-    columns[3].metric("VaR paramétrique 95%", f"{risk.parametric_var_95:.2%}")
+    columns[2].metric(f"VaR historique {confidence:.0%}", f"{hist:.2%}")
+    columns[3].metric(f"VaR paramétrique {confidence:.0%}", f"{param:.2%}")
     columns[4].metric("Maximum drawdown", f"{risk.maximum_drawdown:.2%}")
+    st.caption(
+        f"Fenêtre {risk.window_start} → {risk.window_end} · rendements {risk.return_convention}s · "
+        f"horizon {risk.horizon_days} jour · VaR historique : {risk.historical_var_method} · "
+        f"VaR paramétrique : {risk.parametric_var_method} · annualisation √{risk.annualization} · "
+        f"liquidité {risk.liquidity_status}"
+    )
 
 
 def _display_price_chart(data: pd.DataFrame, bands: pd.DataFrame, symbol: str, window: int) -> None:

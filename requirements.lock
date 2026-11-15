@@ -30,6 +30,7 @@ python-multipart==0.0.33
 referencing==0.37.0
 requests==2.34.2
 rpds-py==2026.9.1
+scipy==1.17.1
 starlette==1.10.0
 streamlit==1.67.0
 tvdatafeed @ git+https://github.com/rongardF/tvdatafeed.git@e6f6aaa7de439ac6e454d9b26d2760ded8dc4923

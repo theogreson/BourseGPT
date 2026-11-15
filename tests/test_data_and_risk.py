@@ -43,7 +43,10 @@ def test_risk_metrics_are_deterministic():
     close = pd.Series([100.0, 110.0, 99.0, 108.9], index=pd.date_range("2024-01-01", periods=4))
     returns = daily_returns(close)
     assert returns.iloc[0] == pytest.approx(0.10)
-    assert historical_var(returns, 0.95) == pytest.approx(0.08)
+    # returns are [0.10, -0.10, 0.10]; lower order statistic at 5 % is -0.10
+    assert historical_var(returns, 0.95) == pytest.approx(0.10)
     assert maximum_drawdown(close) == pytest.approx(-0.10)
     assert bollinger_bands(close, window=2).loc[close.index[-1], "middle"] == pytest.approx(103.95)
-    assert summarize_risk(close).observations == 3
+    summary = summarize_risk(close)
+    assert summary.observations == 3
+    assert summary.status == "UNAVAILABLE"  # far below the 250-observation minimum
