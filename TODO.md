@@ -132,12 +132,25 @@ historical VaR 95 % 1.48 %, max drawdown −44.4 %.
 
 ## 7. Data layer tidy-up (1 day)
 
-- [ ] `MarketDataProvider` interface; `TradingViewProvider` wraps `tradingview.py`.
-- [ ] `data/info.csv`: add `sector`, `currency` (MAD), `isin`, `listing_date`;
+- [x] `MarketDataProvider` interface; `TradingViewProvider` wraps `tradingview.py`.
+      `app/data/providers.py`; download/update code only talks to the interface (tested with a fake provider).
+- [x] `data/info.csv`: add `sector`, `currency` (MAD), `isin`, `listing_date`;
       add the extra TradingView symbols (stocks: T2S, NRJ, LPH, DIS, DLM, SAM;
       indices: MADX, MADXD, MADXE, MADXR, MADRN, MS20R, MS20RN, EEE, SAC).
-- [ ] Incremental update mode: download only bars after the manifest's `last_date`.
-- [ ] Document TradingView usage limits / terms in `docs/data_sources.md`.
+      `Currency`: MAD except MASIE/MADXE (EUR), MASID/MADXD (USD). Probed every symbol:
+      LPH returns no data → not added. Most extras are **discontinued** (MADEX family ends
+      2021-12-31, SAM 2015, DIS 2013, DLM 2023, EEE 2021, SAC 2022); NRJ, MS20R, MS20RN are new.
+      The dashboard flags series > 30 days behind. Now 82 stocks / 41 indices.
+- [x] Incremental update mode: download only bars after the manifest's `last_date`.
+      `--update`: re-fetches 10 stored bars as overlap; any change → full re-download
+      (retroactive adjustment, the BOA case); last stored bar always replaced (may be intraday);
+      source down → stored file kept and `retrieved_at` not faked.
+      First real run 2026-11-22: 107 incremental (+5 bars to 2026-11-20), 13 new full, 3 dropped
+      connections retried OK, 0 adjustments. ATW/MASI/IAM files identical to a fresh full download.
+- [x] Document TradingView usage limits / terms in `docs/data_sources.md`.
+
+**Still to fill by hand from the official BVC listing** (never inferred): `ISIN`, `ListingDate`
+for every row; names of NRJ, DIS, EEE, SAC; sector of T2S, NRJ, DIS.
 
 ---
 

@@ -23,6 +23,7 @@ LIQUIDITY_BADGES = {
     "INSUFFICIENT": ("⚪", "Données insuffisantes"),
 }
 MIN_COMMON_RETURNS = 20
+STALE_AFTER_DAYS = 30  # calendar days behind the freshest series in data/
 VIEWS = ("Instrument", "Portefeuille", "Corrélations et secteurs")
 DEFAULT_PORTFOLIO = ("ATW", "IAM", "BCP", "MNG")
 DEFAULT_CORRELATION = ("MASI", "ATW", "BCP", "BOA", "CIH", "IAM", "MNG", "LHM", "CSR", "TQM", "MSA", "HPS")
@@ -163,9 +164,21 @@ def _display_sidebar_status(instrument: pd.Series, report: ValidationReport) -> 
         f"{icon} **{label}** (`{report.liquidity_status}`)  \n"
         f"Couverture : **{report.coverage:.0%}** des séances "
         f"({report.missing_days:,} manquantes, calendrier {report.calendar_source})  \n"
-        f"Dernière séance : **{report.last_date}**"
+        f"Dernière séance : **{report.last_date}**  \n"
+        f"Devise : **{_value(instrument, 'currency', 'MAD')}**"
     )
+    behind = _value(instrument, "days_behind", 0)
+    if pd.notna(behind) and behind > STALE_AFTER_DAYS:
+        st.sidebar.warning(
+            f"Aucune cotation depuis {int(behind)} jours par rapport aux séries les plus récentes : "
+            "série arrêtée, titre suspendu/radié ou très illiquide."
+        )
     st.sidebar.caption("Liquidité et couverture sur tout l'historique ; les métriques utilisent la période choisie.")
+
+
+def _value(row: pd.Series, column: str, default: object) -> object:
+    value = row.get(column, default)
+    return default if value is None or (not isinstance(value, str) and pd.isna(value)) else value
 
 
 def _display_quality(instrument: pd.Series, report: ValidationReport, window_report: ValidationReport) -> None:

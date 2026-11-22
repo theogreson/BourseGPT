@@ -44,6 +44,22 @@ def test_catalog_prefers_reference_name_and_falls_back_to_manifest(tmp_path):
     assert names["NEW"] == "NEW CO"  # not in info.csv -> manifest name
 
 
+def test_catalog_currency_defaults_to_mad_and_days_behind_is_relative(tmp_path):
+    _write_data_dir(tmp_path)
+    (tmp_path / "info.csv").write_text(
+        "Symbol,Type,Asset,Sector,Currency\nATW,Stock,ATTIJARIWAFA BANK,BANK,MAD\nMASI,Index,MASI,,EUR\n", encoding="utf-8"
+    )
+    manifest = tmp_path / "stock" / "_manifest.csv"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("NEW,NEW CO,Stock,NEW.csv,2,2024-01-02,2024-01-03",
+                                                                     "NEW,,Stock,NEW.csv,2,2023-12-01,2023-12-04"), encoding="utf-8")
+    catalog = load_catalog(tmp_path).set_index("symbol")
+    assert catalog.loc["MASI", "currency"] == "EUR"
+    assert catalog.loc["NEW", "currency"] == "MAD"  # not in info.csv
+    assert catalog.loc["NEW", "name"] == "NEW"  # blank name falls back to the symbol
+    assert catalog.loc["ATW", "days_behind"] == 0
+    assert catalog.loc["NEW", "days_behind"] == 30  # 2023-12-04 -> 2024-01-03
+
+
 def test_catalog_carries_the_sector_index(tmp_path):
     _write_data_dir(tmp_path)
     sectors = load_catalog(tmp_path).set_index("symbol")["sector"]
