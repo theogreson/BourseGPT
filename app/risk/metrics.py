@@ -97,6 +97,30 @@ def maximum_drawdown(close: pd.Series) -> float:
     return float((wealth / wealth.cummax() - 1).min())
 
 
+def common_calendar_returns(closes: dict[str, pd.Series], calendar: pd.DatetimeIndex) -> pd.DataFrame:
+    """Daily simple returns of several series on one trading calendar.
+
+    Each close series is reindexed to ``calendar`` (dates off the calendar are
+    dropped, missing sessions become NaN) and the return on session *t* is
+    ``close[t] / close[t-1] - 1`` with *t-1* the previous **session**, not the
+    previous observation. A return after a gap is therefore NaN instead of a
+    multi-day move counted as one day. Only sessions on which every series has
+    a return are kept, so correlations compare like with like.
+    """
+
+    if not closes:
+        raise ValueError("At least one close series is required.")
+    sessions = pd.DatetimeIndex(calendar).normalize().unique().sort_values()
+    returns = {}
+    for name, close in closes.items():
+        prices = pd.to_numeric(close, errors="coerce")
+        prices = prices[~prices.index.duplicated(keep="last")]
+        prices.index = pd.DatetimeIndex(prices.index).normalize()
+        on_calendar = prices.reindex(sessions)
+        returns[name] = on_calendar / on_calendar.shift(1) - 1
+    return pd.DataFrame(returns, index=sessions).dropna()
+
+
 @dataclass(frozen=True)
 class RiskSummary:
     # --- status ---------------------------------------------------------------

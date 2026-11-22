@@ -15,7 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-dashboard = ["streamlit>=1.40", "plotly>=5.24"]
+dashboard = ["streamlit>=1.50", "plotly>=5.24"]
 ingest = ["tvdatafeed @ git+https://github.com/rongardF/tvdatafeed.git"]
 
 [tool.pytest.ini_options]

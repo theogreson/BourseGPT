@@ -6,112 +6,170 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from app.data.calendar import reference_calendar
+from app.data.calendar import DEFAULT_REFERENCE_SERIES, reference_calendar, rule_based_calendar
+from app.data.catalog import DATA_DIR, load_catalog
 from app.data.normalization import load_market_csv
-from app.data.validation import validate_market_data
-from app.risk.metrics import bollinger_bands, daily_returns, summarize_risk
+from app.data.validation import ValidationReport, validate_market_data
+from app.risk.metrics import RiskSummary, bollinger_bands, common_calendar_returns, daily_returns, summarize_risk
+
+TYPE_LABELS = {"Stock": "Action", "Index": "Indice"}
+DEFAULT_SYMBOLS = {"Stock": "ATW", "Index": "MASI"}
+LIQUIDITY_BADGES = {
+    "LIQUID": ("🟢", "Liquide"),
+    "THIN": ("🟠", "Peu liquide"),
+    "ILLIQUID": ("🔴", "Illiquide"),
+    "INSUFFICIENT": ("⚪", "Données insuffisantes"),
+}
+MIN_COMMON_RETURNS = 20
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = PROJECT_ROOT / "data"
-MASI_FILE = DATA_DIR / "index" / "MASI.csv"
-# Interim: list every downloaded stock; TODO block 4 replaces this with the manifest-driven picker.
-TRADINGVIEW_FILES = sorted(
-    path for path in (DATA_DIR / "stock").glob("*.csv") if not path.name.startswith("_")
-)
+def _mtime(path: str | Path) -> float:
+    """File modification time, passed to cached loaders so re-downloads invalidate the cache."""
+
+    try:
+        return Path(path).stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 @st.cache_data(show_spinner=False)
-def _calendar() -> pd.DatetimeIndex | None:
-    return reference_calendar(MASI_FILE)
+def _catalog(mtimes: tuple[float, ...]) -> pd.DataFrame:
+    return load_catalog()
 
 
 @st.cache_data(show_spinner=False)
-def load_instrument(path_string: str, symbol: str) -> tuple[pd.DataFrame, object]:
+def _calendar(mtime: float) -> pd.DatetimeIndex | None:
+    return reference_calendar(DEFAULT_REFERENCE_SERIES)
+
+
+def calendar() -> pd.DatetimeIndex | None:
+    return _calendar(_mtime(DEFAULT_REFERENCE_SERIES))
+
+
+@st.cache_data(show_spinner=False)
+def _load_instrument(path_string: str, symbol: str, mtime: float, calendar_mtime: float) -> tuple[pd.DataFrame, ValidationReport]:
     data = load_market_csv(path_string, symbol=symbol, source="TradingView")
-    report = validate_market_data(data, calendar=_calendar())
+    report = validate_market_data(data, calendar=calendar())
     return data, report
 
 
+def load_instrument(path: str | Path, symbol: str) -> tuple[pd.DataFrame, ValidationReport]:
+    return _load_instrument(str(path), symbol, _mtime(path), _mtime(DEFAULT_REFERENCE_SERIES))
+
+
 def main() -> None:
-    st.set_page_config(
-        page_title="BourseGPT - Market Risk",
-        page_icon="📈",
-        layout="wide",
-    )
+    st.set_page_config(page_title="BourseGPT - Market Risk", page_icon="📈", layout="wide")
     st.title("BourseGPT & Market Risk Agent")
     st.caption(
         "Analyse historique quotidienne de la Bourse de Casablanca — outil pédagogique, "
         "pas un conseil d'investissement."
     )
 
-    if not MASI_FILE.is_file() or not TRADINGVIEW_FILES:
+    manifest_mtimes = tuple(_mtime(DATA_DIR / folder / "_manifest.csv") for folder in ("stock", "index")) + (
+        _mtime(DATA_DIR / "info.csv"),
+    )
+    catalog = _catalog(manifest_mtimes)
+    if catalog.empty:
         st.error(
             "Aucune donnée dans `data/`. Lancez `python -m app.data.tradingview --type Index` "
             "puis `--type Stock --out data/stock`."
         )
         return
 
-    symbols = [path.stem.upper() for path in TRADINGVIEW_FILES]
-    symbol = st.sidebar.selectbox("Instrument", symbols, index=symbols.index("ATW") if "ATW" in symbols else 0)
-    selected_path = TRADINGVIEW_FILES[symbols.index(symbol)]
-    data, report = load_instrument(str(selected_path), symbol)
-    masi, masi_report = load_instrument(str(MASI_FILE), "MASI")
+    instrument = _select_instrument(catalog)
+    data, report = load_instrument(instrument["path"], instrument["symbol"])
+    _display_sidebar_status(instrument, report)
 
     st.sidebar.markdown("### Période")
-    min_date = data.index.min().date()
-    max_date = data.index.max().date()
+    min_date, max_date = data.index.min().date(), data.index.max().date()
     start_date, end_date = st.sidebar.slider(
-        "Dates",
-        min_value=min_date,
-        max_value=max_date,
-        value=(min_date, max_date),
-        format="DD/MM/YYYY",
+        "Dates", min_value=min_date, max_value=max_date, value=(min_date, max_date), format="DD/MM/YYYY"
     )
     window = st.sidebar.slider("Fenêtre Bollinger (jours)", 5, 100, 20)
     confidence = st.sidebar.selectbox("Niveau de VaR", (0.95, 0.99), format_func=lambda value: f"{value:.0%}")
 
+    symbol = instrument["symbol"]
+    st.subheader(f"{symbol} — {instrument['name']}")
     filtered = data.loc[str(start_date) : str(end_date)]
     if len(filtered) < 3:
         st.warning("La période sélectionnée contient trop peu d'observations pour calculer le risque.")
         return
-    window_report = validate_market_data(filtered, calendar=_calendar())
+    window_report = validate_market_data(filtered, calendar=calendar())
     risk = summarize_risk(filtered["close"], liquidity_status=window_report.liquidity_status)
-    returns = daily_returns(filtered["close"])
-    bands = bollinger_bands(filtered["close"], window=window)
+    # Bands on the full history, then sliced: the first `window` days of the period keep their bands.
+    bands = bollinger_bands(data["close"], window=window).loc[filtered.index]
 
-    _display_quality(report, masi_report, filtered, selected_path)
+    _display_quality(instrument, report, window_report)
     _display_metrics(risk, confidence)
     _display_price_chart(filtered, bands, symbol, window)
-    _display_returns_chart(returns, symbol)
-    _display_comparison(filtered, masi, symbol)
+    _display_returns_chart(daily_returns(filtered["close"]), symbol)
+    _display_comparison(catalog, filtered, symbol)
 
 
-def _display_quality(report: object, masi_report: object, data: pd.DataFrame, path: Path) -> None:
+def _option_label(row: pd.Series) -> str:
+    return f"{row['symbol']} — {row['name']}"
+
+
+def _select_instrument(catalog: pd.DataFrame) -> pd.Series:
+    types = [kind for kind in TYPE_LABELS if (catalog["type"] == kind).any()]
+    kind = st.sidebar.radio("Type d'instrument", types, format_func=TYPE_LABELS.get, horizontal=True)
+    subset = catalog[catalog["type"] == kind].reset_index(drop=True)
+    symbols = subset["symbol"].tolist()
+    default = DEFAULT_SYMBOLS.get(kind)
+    index = symbols.index(default) if default in symbols else 0
+    position = st.sidebar.selectbox(
+        "Instrument",
+        range(len(subset)),
+        index=index,
+        format_func=lambda i: _option_label(subset.iloc[i]),
+        key=f"instrument_{kind}",
+    )
+    return subset.iloc[position]
+
+
+def _display_sidebar_status(instrument: pd.Series, report: ValidationReport) -> None:
+    icon, label = LIQUIDITY_BADGES.get(report.liquidity_status, ("⚪", report.liquidity_status))
+    st.sidebar.markdown(f"**{instrument['name']}**")
+    st.sidebar.markdown(
+        f"{icon} **{label}** (`{report.liquidity_status}`)  \n"
+        f"Couverture : **{report.coverage:.0%}** des séances "
+        f"({report.missing_days:,} manquantes, calendrier {report.calendar_source})  \n"
+        f"Dernière séance : **{report.last_date}**"
+    )
+    st.sidebar.caption("Liquidité et couverture sur tout l'historique ; les métriques utilisent la période choisie.")
+
+
+def _display_quality(instrument: pd.Series, report: ValidationReport, window_report: ValidationReport) -> None:
     with st.expander("Qualité et provenance des données", expanded=False):
         st.write(
             {
-                "source_action": "TradingView CSV",
-                "fichier_action": path.name,
-                "dernière_observation_action": data.index.max().strftime("%Y-%m-%d"),
-                "observations_action": len(data),
-                "couverture_calendrier": f"{report.coverage:.0%} ({report.missing_days} séances manquantes, {report.calendar_source})",
-                "liquidité": report.liquidity_status,
-                "rendements_nuls": f"{report.zero_return_share:.0%}",
-                "validation_action": "valide" if report.is_valid else "échec",
-                "validation_MASI": "valide" if masi_report.is_valid else "échec",
+                "source": instrument["source"],
+                "fichier": Path(instrument["path"]).name,
+                "récupéré_le": instrument["retrieved_at"],
+                "historique": f"{report.first_date} → {report.last_date} ({report.rows:,} séances)",
+                "couverture_historique": f"{report.coverage:.0%} ({report.missing_days} séances manquantes, {report.calendar_source})",
+                "liquidité_historique": report.liquidity_status,
+                "couverture_période": f"{window_report.coverage:.0%}",
+                "liquidité_période": window_report.liquidity_status,
+                "rendements_nuls_période": f"{window_report.zero_return_share:.0%}",
+                "écart_max_jours": report.max_gap_days,
+                "validation": "valide" if report.is_valid else "échec",
             }
         )
-        for warning in (*report.warnings, *masi_report.warnings):
+        for warning in report.warnings:
             st.warning(warning)
-        if not report.is_valid or not masi_report.is_valid:
+        if not report.is_valid:
             st.error("Les métriques doivent être interprétées avec prudence : une validation a échoué.")
 
 
-def _display_metrics(risk: object, confidence: float) -> None:
+def _display_metrics(risk: RiskSummary, confidence: float) -> None:
+    window_line = (
+        f"Fenêtre {risk.window_start} → {risk.window_end} · n = {risk.observations:,} rendements · "
+        f"liquidité de la période : {risk.liquidity_status}"
+    )
     if risk.status == "UNAVAILABLE":
         st.error("Métriques de risque indisponibles : " + " ".join(risk.reasons))
-        st.caption(f"{risk.observations:,} rendements observés du {risk.window_start} au {risk.window_end}.")
+        st.caption(window_line)
         return
     if risk.status == "CAUTION":
         st.warning("À interpréter avec prudence : " + " ".join(risk.reasons))
@@ -123,11 +181,11 @@ def _display_metrics(risk: object, confidence: float) -> None:
     columns[2].metric(f"VaR historique {confidence:.0%}", f"{hist:.2%}")
     columns[3].metric(f"VaR paramétrique {confidence:.0%}", f"{param:.2%}")
     columns[4].metric("Maximum drawdown", f"{risk.maximum_drawdown:.2%}")
+    st.caption(window_line)
     st.caption(
-        f"Fenêtre {risk.window_start} → {risk.window_end} · rendements {risk.return_convention}s · "
-        f"horizon {risk.horizon_days} jour · VaR historique : {risk.historical_var_method} · "
-        f"VaR paramétrique : {risk.parametric_var_method} · annualisation √{risk.annualization} · "
-        f"liquidité {risk.liquidity_status}"
+        f"Rendements {risk.return_convention}s · horizon {risk.horizon_days} jour · "
+        f"VaR historique : {risk.historical_var_method} · VaR paramétrique : {risk.parametric_var_method} · "
+        f"annualisation √{risk.annualization}"
     )
 
 
@@ -138,38 +196,67 @@ def _display_price_chart(data: pd.DataFrame, bands: pd.DataFrame, symbol: str, w
     figure.add_trace(go.Scatter(x=bands.index, y=bands["middle"], name="Moyenne", mode="lines"))
     figure.add_trace(go.Scatter(x=bands.index, y=bands["lower"], name=f"Bande basse ({window})", mode="lines"))
     figure.update_layout(title=f"{symbol} — cours et bandes de Bollinger", yaxis_title="Prix", hovermode="x unified")
-    st.plotly_chart(figure, use_container_width=True)
+    st.plotly_chart(figure, width="stretch")
 
 
 def _display_returns_chart(returns: pd.Series, symbol: str) -> None:
     figure = go.Figure(go.Bar(x=returns.index, y=returns, name="Rendement quotidien"))
     figure.update_layout(title=f"{symbol} — rendements quotidiens", yaxis_title="Rendement", hovermode="x unified")
-    st.plotly_chart(figure, use_container_width=True)
+    st.plotly_chart(figure, width="stretch")
 
 
-def _display_comparison(data: pd.DataFrame, masi: pd.DataFrame, symbol: str) -> None:
+def _display_comparison(catalog: pd.DataFrame, data: pd.DataFrame, symbol: str) -> None:
+    indices = catalog[(catalog["type"] == "Index") & (catalog["symbol"] != symbol)].reset_index(drop=True)
+    st.subheader("Comparaison avec un indice")
+    if indices.empty:
+        st.info("Aucun indice disponible pour la comparaison.")
+        return
+    symbols = indices["symbol"].tolist()
+    position = st.selectbox(
+        "Indice de référence",
+        range(len(indices)),
+        index=symbols.index("MASI") if "MASI" in symbols else 0,
+        format_func=lambda i: _option_label(indices.iloc[i]),
+    )
+    benchmark_row = indices.iloc[position]
+    benchmark_symbol = benchmark_row["symbol"]
+    benchmark, _ = load_instrument(benchmark_row["path"], benchmark_symbol)
+    benchmark = benchmark.loc[data.index.min() : data.index.max()]
+
     aligned = pd.concat(
-        [data["close"].rename(symbol), masi["close"].rename("MASI")],
-        axis=1,
-        join="inner",
+        [data["close"].rename(symbol), benchmark["close"].rename(benchmark_symbol)], axis=1, join="inner"
     ).dropna()
-    with st.container():
-        st.subheader(f"{symbol} vs MASI")
-        if len(aligned) < 2:
-            st.info("Pas assez de dates communes pour comparer cet instrument au MASI.")
-            return
-        indexed = aligned / aligned.iloc[0] * 100
-        figure = go.Figure()
-        for column in indexed.columns:
-            figure.add_trace(go.Scatter(x=indexed.index, y=indexed[column], name=column, mode="lines"))
-        figure.update_layout(
-            title="Performance cumulée (base 100)",
-            yaxis_title="Base 100",
-            hovermode="x unified",
+    if len(aligned) < 2:
+        st.info(f"Pas assez de dates communes pour comparer {symbol} à {benchmark_symbol}.")
+        return
+
+    indexed = aligned / aligned.iloc[0] * 100
+    figure = go.Figure()
+    for column in indexed.columns:
+        figure.add_trace(go.Scatter(x=indexed.index, y=indexed[column], name=column, mode="lines"))
+    figure.update_layout(title="Performance cumulée (base 100, dates communes)", yaxis_title="Base 100", hovermode="x unified")
+    st.plotly_chart(figure, width="stretch")
+
+    sessions = calendar()
+    calendar_source = "référence MASI"
+    if sessions is None:
+        sessions = rule_based_calendar(data.index.min(), data.index.max())
+        calendar_source = "règles (jours ouvrés hors fériés fixes)"
+    sessions = sessions[(sessions >= data.index.min()) & (sessions <= data.index.max())]
+    returns = common_calendar_returns({symbol: data["close"], benchmark_symbol: benchmark["close"]}, sessions)
+    if len(returns) < MIN_COMMON_RETURNS:
+        st.info(
+            f"Corrélation non calculée : seulement {len(returns)} séances consécutives communes "
+            f"(minimum {MIN_COMMON_RETURNS})."
         )
-        st.plotly_chart(figure, use_container_width=True)
-        correlation = aligned.pct_change().dropna().corr().loc[symbol, "MASI"]
-        st.metric("Corrélation des rendements avec le MASI", f"{correlation:.2f}")
+        return
+    correlation = returns[symbol].corr(returns[benchmark_symbol])
+    st.metric(f"Corrélation des rendements avec {benchmark_symbol}", f"{correlation:.2f}")
+    st.caption(
+        f"Rendements calculés sur le calendrier de séances ({calendar_source}) : seules les séances où les deux "
+        f"instruments ont coté ce jour-là et la séance précédente sont gardées · n = {len(returns):,} "
+        f"sur {max(len(sessions) - 1, 0):,} séances · {returns.index.min():%Y-%m-%d} → {returns.index.max():%Y-%m-%d}."
+    )
 
 
 if __name__ == "__main__":

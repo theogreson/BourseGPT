@@ -70,19 +70,23 @@ model under-states tail risk; motivates the block 5 backtest.
 
 ## 4. Dashboard on top of `data/` (half a day)
 
-- [ ] Read instruments from `data/reference/instruments.csv` + `data/*/_manifest.csv`
+- [x] Read instruments from `data/info.csv` + `data/*/_manifest.csv`
       (drop the root glob).
-- [ ] Sidebar: pick **Stock** or **Index**, show full name, last date, coverage badge,
+- [x] Sidebar: pick **Stock** or **Index**, show full name, last date, coverage badge,
       liquidity status.
-- [ ] Compute Bollinger bands on the **full** series, then slice to the selected period
+- [x] Compute Bollinger bands on the **full** series, then slice to the selected period
       (currently the first `window` days of any period have no bands).
-- [ ] Add file mtime to the `st.cache_data` key so re-downloads show up without restart.
-- [ ] Show the `RiskSummary` metadata (window, n, method) next to the metrics.
-- [ ] Comparison panel: allow any index, not only MASI; compute correlation on a
+- [x] Add file mtime to the `st.cache_data` key so re-downloads show up without restart.
+- [x] Show the `RiskSummary` metadata (window, n, method) next to the metrics.
+- [x] Comparison panel: allow any index, not only MASI; compute correlation on a
       common-calendar basis (reindex both to business days, keep only days where both traded).
 
 **Done when:** every instrument in `data/` is selectable and an illiquid one shows a clear
 "risk metrics unavailable" state instead of numbers.
+✅ 2026-11-22 — catalog in `app/data/catalog.py` (110 instruments: 78 stocks, 32 indices);
+headless run over all 110: stocks 34 OK / 23 CAUTION / 21 UNAVAILABLE, indices 28 / 2 / 2,
+no exceptions. Correlation uses `common_calendar_returns` (MASI session calendar; a return
+after a missing session is dropped, not counted as a one-day move).
 
 ---
 
@@ -104,7 +108,7 @@ expected, Y observed, Kupiec p = Z".
 - [ ] `app/risk/portfolio.py`: align returns on a common calendar, user weights
       (validate sum = 1), portfolio returns, vol, VaR, drawdown.
 - [ ] Correlation matrix limited to `LIQUID` instruments; display the common period and n.
-- [ ] Sector view: each stock vs its sector index from `instruments.csv` (needs a `sector`
+- [ ] Sector view: each stock vs its sector index from `data/info.csv` (needs a `sector`
       column — add it).
 
 ---
@@ -112,7 +116,7 @@ expected, Y observed, Kupiec p = Z".
 ## 7. Data layer tidy-up (1 day)
 
 - [ ] `MarketDataProvider` interface; `TradingViewProvider` wraps `tradingview.py`.
-- [ ] `instruments.csv`: add `sector`, `currency` (MAD), `isin`, `listing_date`;
+- [ ] `data/info.csv`: add `sector`, `currency` (MAD), `isin`, `listing_date`;
       add the extra TradingView symbols (stocks: T2S, NRJ, LPH, DIS, DLM, SAM;
       indices: MADX, MADXD, MADXE, MADXR, MADRN, MS20R, MS20RN, EEE, SAC).
 - [ ] Incremental update mode: download only bars after the manifest's `last_date`.
