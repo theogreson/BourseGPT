@@ -7,10 +7,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from app.data.calendar import DEFAULT_REFERENCE_SERIES, reference_calendar, rule_based_calendar
-from app.data.catalog import DATA_DIR, load_catalog
+from app.data.catalog import CATALOG_COLUMNS, DATA_DIR, load_catalog
 from app.data.normalization import load_market_csv
 from app.data.validation import ValidationReport, validate_market_data
 from app.risk.backtest import METHODS, BacktestResult, backtest_close
+from app.risk.portfolio import correlation_matrix, summarize_portfolio
 from app.risk.metrics import RiskSummary, bollinger_bands, common_calendar_returns, daily_returns, summarize_risk
 
 TYPE_LABELS = {"Stock": "Action", "Index": "Indice"}
@@ -22,6 +23,11 @@ LIQUIDITY_BADGES = {
     "INSUFFICIENT": ("⚪", "Données insuffisantes"),
 }
 MIN_COMMON_RETURNS = 20
+VIEWS = ("Instrument", "Portefeuille", "Corrélations et secteurs")
+DEFAULT_PORTFOLIO = ("ATW", "IAM", "BCP", "MNG")
+DEFAULT_CORRELATION = ("MASI", "ATW", "BCP", "BOA", "CIH", "IAM", "MNG", "LHM", "CSR", "TQM", "MSA", "HPS")
+SERIES_COLORS = ("#2a78d6", "#eb6834")  # categorical slots 1-2: portfolio, benchmark
+DIVERGING_SCALE = [[0.0, "#b8322a"], [0.25, "#e58a7e"], [0.5, "#f0efec"], [0.75, "#86b6ef"], [1.0, "#1c5cab"]]
 BACKTEST_WINDOWS = (250, 500)
 METHOD_LABELS = {"historical": "Historique", "parametric": "Paramétrique"}
 
@@ -37,7 +43,12 @@ def _mtime(path: str | Path) -> float:
 
 @st.cache_data(show_spinner=False)
 def _catalog(mtimes: tuple[float, ...]) -> pd.DataFrame:
-    return load_catalog()
+    catalog = load_catalog()
+    # A long-running server can keep an older app.data.catalog in memory; never crash on a missing column.
+    for column in CATALOG_COLUMNS:
+        if column not in catalog.columns:
+            catalog[column] = pd.NA
+    return catalog
 
 
 @st.cache_data(show_spinner=False)
@@ -79,6 +90,16 @@ def main() -> None:
         )
         return
 
+    view = st.sidebar.radio("Vue", VIEWS, key="view")
+    if view == "Portefeuille":
+        _portfolio_view(catalog)
+    elif view == "Corrélations et secteurs":
+        _correlation_view(catalog)
+    else:
+        _instrument_view(catalog)
+
+
+def _instrument_view(catalog: pd.DataFrame) -> None:
     instrument = _select_instrument(catalog)
     data, report = load_instrument(instrument["path"], instrument["symbol"])
     _display_sidebar_status(instrument, report)
@@ -111,7 +132,7 @@ def main() -> None:
     with backtest_tab:
         _display_backtest(data, filtered, window_report, symbol, confidence)
     with comparison_tab:
-        _display_comparison(catalog, filtered, symbol)
+        _display_comparison(catalog, filtered, symbol, instrument.get("sector"))
 
 
 def _option_label(row: pd.Series) -> str:
@@ -280,18 +301,21 @@ def _display_backtest(
     )
 
 
-def _display_comparison(catalog: pd.DataFrame, data: pd.DataFrame, symbol: str) -> None:
+def _display_comparison(catalog: pd.DataFrame, data: pd.DataFrame, symbol: str, sector: object = None) -> None:
     indices = catalog[(catalog["type"] == "Index") & (catalog["symbol"] != symbol)].reset_index(drop=True)
     st.subheader("Comparaison avec un indice")
     if indices.empty:
         st.info("Aucun indice disponible pour la comparaison.")
         return
     symbols = indices["symbol"].tolist()
+    sector = sector if isinstance(sector, str) and sector in symbols else None
+    default = sector or ("MASI" if "MASI" in symbols else symbols[0])
     position = st.selectbox(
         "Indice de référence",
         range(len(indices)),
-        index=symbols.index("MASI") if "MASI" in symbols else 0,
-        format_func=lambda i: _option_label(indices.iloc[i]),
+        index=symbols.index(default),
+        format_func=lambda i: _option_label(indices.iloc[i]) + (" (indice sectoriel)" if symbols[i] == sector else ""),
+        key=f"benchmark_{symbol}",
     )
     benchmark_row = indices.iloc[position]
     benchmark_symbol = benchmark_row["symbol"]
@@ -332,6 +356,220 @@ def _display_comparison(catalog: pd.DataFrame, data: pd.DataFrame, symbol: str) 
         f"instruments ont coté ce jour-là et la séance précédente sont gardées · n = {len(returns):,} "
         f"sur {max(len(sessions) - 1, 0):,} séances · {returns.index.min():%Y-%m-%d} → {returns.index.max():%Y-%m-%d}."
     )
+
+
+# --- multi-instrument views ---------------------------------------------------------------
+
+
+def _sessions() -> pd.DatetimeIndex:
+    sessions = calendar()
+    return sessions if sessions is not None else rule_based_calendar("2000-01-01", pd.Timestamp.today())
+
+
+def _liquidity_by_symbol(catalog: pd.DataFrame) -> dict[str, str]:
+    """Full-history liquidity status of every instrument (each load is cached on file mtime)."""
+
+    return {row.symbol: load_instrument(row.path, row.symbol)[1].liquidity_status for row in catalog.itertuples()}
+
+
+def _closes(catalog: pd.DataFrame, symbols) -> dict[str, pd.Series]:
+    rows = catalog.set_index("symbol")
+    return {symbol: load_instrument(rows.loc[symbol, "path"], symbol)[0]["close"] for symbol in symbols}
+
+
+def _label(catalog: pd.DataFrame, liquidity: dict[str, str]):
+    names = dict(zip(catalog["symbol"], catalog["name"]))
+    return lambda symbol: f"{symbol} — {names.get(symbol, symbol)} · {liquidity.get(symbol, '?')}"
+
+
+def _portfolio_view(catalog: pd.DataFrame) -> None:
+    st.subheader("Portefeuille à pondérations constantes")
+    liquidity = _liquidity_by_symbol(catalog)
+    stocks = catalog.loc[catalog["type"] == "Stock", "symbol"].tolist()
+    chosen = st.sidebar.multiselect(
+        "Composants (actions)",
+        stocks,
+        default=[s for s in DEFAULT_PORTFOLIO if s in stocks],
+        format_func=_label(catalog, liquidity),
+        key="portfolio_symbols",
+    )
+    if not chosen:
+        st.info("Choisissez au moins une action dans la barre latérale.")
+        return
+    st.sidebar.markdown("### Pondérations")
+    weights = {
+        symbol: st.sidebar.number_input(
+            symbol, min_value=0.0, max_value=1.0, value=1 / len(chosen), step=0.05, format="%.4f",
+            key=f"weight_{symbol}_{len(chosen)}",
+        )
+        for symbol in chosen
+    }
+    total = sum(weights.values())
+    st.sidebar.caption(f"Somme des poids : **{total:.4f}**")
+    if abs(total - 1) > 1e-6:
+        st.error(f"Les pondérations doivent sommer à 1 (somme actuelle {total:.4f}). Elles ne sont pas renormalisées automatiquement.")
+        return
+
+    closes = _closes(catalog, chosen)
+    first = max(series.index.min() for series in closes.values()).date()
+    last = min(series.index.max() for series in closes.values()).date()
+    if first >= last:
+        st.error("Les composants n'ont aucune période commune.")
+        return
+    start, end = st.sidebar.slider("Période", min_value=first, max_value=last, value=(first, last), format="DD/MM/YYYY")
+    confidence = st.sidebar.selectbox("Niveau de VaR", (0.95, 0.99), format_func=lambda v: f"{v:.0%}", key="portfolio_conf")
+    summary = summarize_portfolio(closes, weights, _sessions(), liquidity=liquidity, start=start, end=end)
+
+    if summary.status == "UNAVAILABLE":
+        st.error("Métriques du portefeuille indisponibles : " + " ".join(summary.reasons))
+    else:
+        if summary.status == "CAUTION":
+            st.warning("À interpréter avec prudence : " + " ".join(summary.reasons))
+        hist = summary.historical_var_95 if confidence == 0.95 else summary.historical_var_99
+        param = summary.parametric_var_95 if confidence == 0.95 else summary.parametric_var_99
+        columns = st.columns(6)
+        columns[0].metric("Séances communes", f"{summary.observations:,}")
+        columns[1].metric("Volatilité annualisée", f"{summary.annualized_volatility:.2%}")
+        columns[2].metric(f"VaR historique {confidence:.0%}", f"{hist:.2%}")
+        columns[3].metric(f"VaR paramétrique {confidence:.0%}", f"{param:.2%}")
+        columns[4].metric("Maximum drawdown", f"{summary.maximum_drawdown:.2%}")
+        columns[5].metric("Rendement cumulé", f"{summary.cumulative_return:.2%}")
+    st.caption(
+        f"Fenêtre {summary.window_start or '—'} → {summary.window_end or '—'} · n = {summary.observations:,} rendements "
+        f"sur {summary.calendar_sessions:,} séances ({summary.dropped_sessions:,} écartées : un composant n'a pas coté "
+        f"ce jour-là ou la veille) · rééquilibrage quotidien à poids constants · "
+        + (f"historique le plus court : {summary.limiting_symbol} · " if summary.limiting_symbol else "")
+        + f"VaR historique : {summary.historical_var_method} · VaR paramétrique : {summary.parametric_var_method}"
+    )
+
+    composition = pd.DataFrame(
+        {
+            "poids": [f"{w:.2%}" for w in weights.values()],
+            "liquidité": [liquidity.get(s) for s in chosen],
+            "début de l'historique": [closes[s].index.min().strftime("%Y-%m-%d") for s in chosen],
+        },
+        index=chosen,
+    )
+    st.dataframe(composition, width="stretch")
+
+    if summary.observations < 2:
+        return
+    wealth = 100 * (1 + summary.returns).cumprod()
+    figure = go.Figure()
+    figure.add_trace(go.Scatter(x=wealth.index, y=wealth, name="Portefeuille", mode="lines",
+                                line={"width": 2, "color": SERIES_COLORS[0]}))
+    masi_row = catalog[catalog["symbol"] == "MASI"]
+    if not masi_row.empty:
+        masi = load_instrument(masi_row.iloc[0]["path"], "MASI")[0]["close"]
+        before = masi[masi.index < wealth.index.min()]  # base 100 = close of the session before the first return
+        if len(before):
+            masi = masi.loc[wealth.index.min() : wealth.index.max()]
+            figure.add_trace(go.Scatter(x=masi.index, y=100 * masi / before.iloc[-1], name="MASI", mode="lines",
+                                        line={"width": 2, "color": SERIES_COLORS[1]}))
+    figure.update_layout(title="Valeur du portefeuille (base 100) vs MASI", yaxis_title="Base 100", hovermode="x unified")
+    st.plotly_chart(figure, width="stretch")
+    st.caption(
+        "Le portefeuille ne compose que les séances communes ; les mouvements des séances écartées n'y figurent pas. "
+        "Le MASI est affiché sur ses propres séances."
+    )
+
+
+def _correlation_view(catalog: pd.DataFrame) -> None:
+    liquidity = _liquidity_by_symbol(catalog)
+    liquid = [s for s in catalog["symbol"] if liquidity.get(s) == "LIQUID"]
+    st.subheader("Matrice de corrélation (instruments LIQUID)")
+    chosen = st.sidebar.multiselect(
+        "Instruments (LIQUID uniquement)",
+        liquid,
+        default=[s for s in DEFAULT_CORRELATION if s in liquid],
+        format_func=_label(catalog, liquidity),
+        key="correlation_symbols",
+    )
+    sessions = _sessions()
+    first, last = sessions.min().date(), sessions.max().date()
+    start, end = st.sidebar.slider("Période", min_value=first, max_value=last, value=(first, last), format="DD/MM/YYYY",
+                                   key="correlation_period")
+    excluded = len(catalog) - len(liquid)
+    st.caption(f"{excluded} instruments non LIQUID sont exclus : leurs rendements entre observations ne sont pas quotidiens.")
+    if len(chosen) < 2:
+        st.info("Choisissez au moins deux instruments.")
+    else:
+        try:
+            result = correlation_matrix(_closes(catalog, chosen), sessions, liquidity=liquidity, start=start, end=end)
+        except ValueError as error:
+            st.info(f"Matrice non calculable : {error}")
+        else:
+            matrix = result.matrix
+            figure = go.Figure(
+                go.Heatmap(
+                    z=matrix.to_numpy(), x=matrix.columns, y=matrix.index, zmin=-1, zmax=1, zmid=0,
+                    colorscale=DIVERGING_SCALE, texttemplate="%{z:.2f}", xgap=2, ygap=2,
+                    hovertemplate="%{y} / %{x} : %{z:.2f}<extra></extra>", colorbar={"title": "ρ"},
+                )
+            )
+            figure.update_layout(height=max(360, 34 * len(matrix) + 120), yaxis={"autorange": "reversed"})
+            st.plotly_chart(figure, width="stretch")
+            st.caption(
+                f"Mêmes séances pour toutes les paires : {result.window_start} → {result.window_end}, "
+                f"n = {result.observations:,} rendements quotidiens (séances où tous les instruments ont coté ce jour-là "
+                f"et la veille)"
+                + (f" · début limité par {result.limiting_symbol}" if result.limiting_symbol else "")
+                + ". Retirer un instrument récent allonge la période commune."
+            )
+
+    st.subheader("Actions vs indice sectoriel")
+    table = _sector_table(catalog)
+    if table.empty:
+        st.info("Aucune action n'a de secteur dans `data/info.csv`.")
+        return
+    st.dataframe(
+        table,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "ρ secteur": st.column_config.NumberColumn(format="%.2f"),
+            "ρ MASI": st.column_config.NumberColumn(format="%.2f"),
+            "ρ secteur − ρ MASI": st.column_config.NumberColumn(format="%+.2f"),
+        },
+    )
+    st.caption(
+        "Corrélation des rendements quotidiens sur tout l'historique commun (calendrier MASI, séances où les deux "
+        f"ont coté ce jour-là et la veille, minimum {MIN_SECTOR_RETURNS} séances). Non calculée pour les actions "
+        "ILLIQUID / INSUFFICIENT. Le secteur vient de la colonne `Sector` de `data/info.csv`."
+    )
+
+
+MIN_SECTOR_RETURNS = 60
+
+
+def _sector_table(catalog: pd.DataFrame) -> pd.DataFrame:
+    liquidity = _liquidity_by_symbol(catalog)
+    rows = catalog.set_index("symbol")
+    sessions = _sessions()
+    masi = _closes(catalog, ["MASI"])["MASI"] if "MASI" in rows.index else None
+    records = []
+    for row in catalog[(catalog["type"] == "Stock") & catalog["sector"].notna()].itertuples():
+        status = liquidity.get(row.symbol)
+        record = {
+            "action": row.symbol, "nom": row.name, "indice sectoriel": row.sector,
+            "liquidité": status, "ρ secteur": None, "ρ MASI": None, "ρ secteur − ρ MASI": None, "n": None,
+        }
+        if status in {"LIQUID", "THIN"} and row.sector in rows.index:
+            closes = _closes(catalog, [row.symbol, row.sector])
+            if masi is not None:
+                closes["MASI"] = masi
+            returns = common_calendar_returns(closes, sessions)
+            if len(returns) >= MIN_SECTOR_RETURNS:
+                sector_corr = returns[row.symbol].corr(returns[row.sector])
+                record["ρ secteur"] = sector_corr
+                record["n"] = len(returns)
+                if "MASI" in returns:
+                    record["ρ MASI"] = returns[row.symbol].corr(returns["MASI"])
+                    record["ρ secteur − ρ MASI"] = sector_corr - record["ρ MASI"]
+        records.append(record)
+    if not records:
+        return pd.DataFrame()
+    return pd.DataFrame(records).sort_values(["indice sectoriel", "action"], ignore_index=True)
 
 
 if __name__ == "__main__":

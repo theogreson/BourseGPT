@@ -112,11 +112,21 @@ Next idea: Christoffersen independence test (exceedance clustering), not done.
 
 ## 6. Portfolio & cross-sectional analysis (2 days)
 
-- [ ] `app/risk/portfolio.py`: align returns on a common calendar, user weights
+- [x] `app/risk/portfolio.py`: align returns on a common calendar, user weights
       (validate sum = 1), portfolio returns, vol, VaR, drawdown.
-- [ ] Correlation matrix limited to `LIQUID` instruments; display the common period and n.
-- [ ] Sector view: each stock vs its sector index from `data/info.csv` (needs a `sector`
-      column — add it).
+      Long-only by default, no silent renormalisation, daily rebalancing to constant weights;
+      reports dropped sessions and the component with the shortest history.
+- [x] Correlation matrix limited to `LIQUID` instruments; display the common period and n.
+      One common period for all pairs (37 liquid stocks share only 33 sessions because of
+      T2S, so the dashboard lets you pick; default 12 instruments → 2020-03-24, n = 1,128).
+- [x] Sector view: each stock vs its sector index from `data/info.csv` (needs a `sector`
+      column — add it). `Sector` = symbol of the BVC sector index; 77/78 stocks filled.
+      Checked against return correlations: CTM → TRANS and CMG → IAG corrected (ρ ≈ 0.98);
+      illiquid names kept on the BVC classification (correlations uninformative).
+      **T2S sector unknown — fill in from the BVC listing.**
+
+✅ 2026-11-22 — ATW/IAM/BCP/MNG equal weights, 2013–2026: n = 3,087, vol 15.9 %,
+historical VaR 95 % 1.48 %, max drawdown −44.4 %.
 
 ---
 

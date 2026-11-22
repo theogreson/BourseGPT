@@ -11,7 +11,7 @@ def _write_data_dir(root):
     (root / "stock").mkdir()
     (root / "index").mkdir()
     (root / "info.csv").write_text(
-        "Symbol,Type,Asset\nATW,Stock,ATTIJARIWAFA BANK\nMASI,Index,MASI\n", encoding="utf-8"
+        "Symbol,Type,Asset,Sector\nATW,Stock,ATTIJARIWAFA BANK,BANK\nMASI,Index,MASI,\n", encoding="utf-8"
     )
     (root / "stock" / "_manifest.csv").write_text(
         MANIFEST_HEADER
@@ -42,6 +42,13 @@ def test_catalog_prefers_reference_name_and_falls_back_to_manifest(tmp_path):
     names = load_catalog(tmp_path).set_index("symbol")["name"]
     assert names["ATW"] == "ATTIJARIWAFA BANK"  # from info.csv
     assert names["NEW"] == "NEW CO"  # not in info.csv -> manifest name
+
+
+def test_catalog_carries_the_sector_index(tmp_path):
+    _write_data_dir(tmp_path)
+    sectors = load_catalog(tmp_path).set_index("symbol")["sector"]
+    assert sectors["ATW"] == "BANK"
+    assert pd.isna(sectors["MASI"]) and pd.isna(sectors["NEW"])
 
 
 def test_catalog_is_empty_without_manifests(tmp_path):
