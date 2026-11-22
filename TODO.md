@@ -92,14 +92,21 @@ after a missing session is dropped, not counted as a one-day move).
 
 ## 5. VaR backtest (1 day — strongest portfolio piece)
 
-- [ ] `app/risk/backtest.py`: rolling-window historical VaR (e.g. 250-day window, 1-day ahead),
+- [x] `app/risk/backtest.py`: rolling-window historical VaR (e.g. 250-day window, 1-day ahead),
       count exceedances, Kupiec POF test, report evaluation period and n.
-- [ ] Run on MASI, ATW, IAM, BCP; store results in `docs/backtest_results.md`
-      with the exact parameters used.
-- [ ] Dashboard tab showing exceedances over time.
+      Parametric VaR backtested too; hand-computed fixtures in `tests/test_backtest.py`.
+- [x] Run on MASI, ATW, IAM, BCP; store results in `docs/backtest_results.md`
+      with the exact parameters used (`python -m app.risk.backtest` regenerates it).
+- [x] Dashboard tab showing exceedances over time (evaluated on the selected period,
+      forecasts may use earlier history; refused on ILLIQUID series).
 
 **Done when:** you can state "95 % VaR on ATW, 250-day window, 2013–2026: X exceedances
 expected, Y observed, Kupiec p = Z".
+✅ 2026-11-22 — 95 % historical VaR on ATW, 250-return window, 2013-04-02 → 2026-11-13:
+168.6 exceedances expected, 190 observed (5.64 %), Kupiec p = 0.096 (not rejected).
+Findings: parametric 99 % rejected on all four (too many exceedances — fat tails);
+parametric 95 % has *too few* (rejected on MASI, IAM); historical 99 % rejected on MASI, BCP.
+Next idea: Christoffersen independence test (exceedance clustering), not done.
 
 ---
 

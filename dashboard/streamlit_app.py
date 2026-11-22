@@ -10,6 +10,7 @@ from app.data.calendar import DEFAULT_REFERENCE_SERIES, reference_calendar, rule
 from app.data.catalog import DATA_DIR, load_catalog
 from app.data.normalization import load_market_csv
 from app.data.validation import ValidationReport, validate_market_data
+from app.risk.backtest import METHODS, BacktestResult, backtest_close
 from app.risk.metrics import RiskSummary, bollinger_bands, common_calendar_returns, daily_returns, summarize_risk
 
 TYPE_LABELS = {"Stock": "Action", "Index": "Indice"}
@@ -21,6 +22,8 @@ LIQUIDITY_BADGES = {
     "INSUFFICIENT": ("⚪", "Données insuffisantes"),
 }
 MIN_COMMON_RETURNS = 20
+BACKTEST_WINDOWS = (250, 500)
+METHOD_LABELS = {"historical": "Historique", "parametric": "Paramétrique"}
 
 
 def _mtime(path: str | Path) -> float:
@@ -101,9 +104,14 @@ def main() -> None:
 
     _display_quality(instrument, report, window_report)
     _display_metrics(risk, confidence)
-    _display_price_chart(filtered, bands, symbol, window)
-    _display_returns_chart(daily_returns(filtered["close"]), symbol)
-    _display_comparison(catalog, filtered, symbol)
+    risk_tab, backtest_tab, comparison_tab = st.tabs(["Cours et rendements", "Backtest VaR", "Comparaison"])
+    with risk_tab:
+        _display_price_chart(filtered, bands, symbol, window)
+        _display_returns_chart(daily_returns(filtered["close"]), symbol)
+    with backtest_tab:
+        _display_backtest(data, filtered, window_report, symbol, confidence)
+    with comparison_tab:
+        _display_comparison(catalog, filtered, symbol)
 
 
 def _option_label(row: pd.Series) -> str:
@@ -203,6 +211,73 @@ def _display_returns_chart(returns: pd.Series, symbol: str) -> None:
     figure = go.Figure(go.Bar(x=returns.index, y=returns, name="Rendement quotidien"))
     figure.update_layout(title=f"{symbol} — rendements quotidiens", yaxis_title="Rendement", hovermode="x unified")
     st.plotly_chart(figure, width="stretch")
+
+
+@st.cache_data(show_spinner=False)
+def _backtest(close: pd.Series, window: int, confidence: float, method: str, start: str, end: str) -> BacktestResult:
+    return backtest_close(
+        close, window=window, confidence=confidence, method=method, evaluation_start=start, evaluation_end=end
+    )
+
+
+def _display_backtest(
+    data: pd.DataFrame, filtered: pd.DataFrame, window_report: ValidationReport, symbol: str, confidence: float
+) -> None:
+    st.markdown(
+        "Chaque jour de la période, la VaR à 1 jour est prévue à partir des seuls rendements **précédents** "
+        "(fenêtre glissante), puis comparée au rendement réalisé ce jour-là. Le test de Kupiec vérifie que le nombre de dépassements "
+        "est compatible avec le niveau de confiance."
+    )
+    if window_report.liquidity_status in {"ILLIQUID", "INSUFFICIENT"}:
+        st.error(
+            f"Backtest indisponible : série {window_report.liquidity_status} sur la période — les rendements entre "
+            "observations ne sont pas des rendements quotidiens."
+        )
+        return
+    if window_report.liquidity_status == "THIN":
+        st.warning("Série peu liquide : résultat du backtest à interpréter avec prudence.")
+    left, right = st.columns(2)
+    method = left.radio("Méthode", METHODS, format_func=METHOD_LABELS.get, horizontal=True, key="backtest_method")
+    window = right.selectbox("Fenêtre d'estimation (rendements)", BACKTEST_WINDOWS, key="backtest_window")
+    start, end = filtered.index.min().strftime("%Y-%m-%d"), filtered.index.max().strftime("%Y-%m-%d")
+    try:
+        result = _backtest(data["close"], window, confidence, method, start, end)
+    except ValueError as error:
+        st.info(f"Backtest non calculable sur cette période : {error}")
+        return
+
+    columns = st.columns(4)
+    columns[0].metric("Jours évalués", f"{result.observations:,}")
+    columns[1].metric("Dépassements attendus", f"{result.expected_exceedances:.1f}")
+    columns[2].metric("Dépassements observés", f"{result.exceedances}", f"{result.exceedance_rate:.2%}", delta_color="off")
+    columns[3].metric("Kupiec p-value", f"{result.kupiec_p_value:.3f}")
+    if result.rejected:
+        direction = "trop de" if result.exceedances > result.expected_exceedances else "trop peu de"
+        st.error(f"Modèle rejeté au seuil de 5 % : {direction} dépassements (LR = {result.kupiec_lr:.2f}).")
+    else:
+        st.success(f"Non rejeté au seuil de 5 % (LR = {result.kupiec_lr:.2f}). Cela ne prouve pas que le modèle est juste.")
+
+    series = result.series
+    hits = series[series["exceedance"]]
+    figure = go.Figure()
+    figure.add_trace(go.Scatter(x=series.index, y=series["return"], name="Rendement réalisé", mode="lines",
+                                line={"width": 1, "color": "rgba(120,120,120,0.6)"}))
+    figure.add_trace(go.Scatter(x=series.index, y=-series["var"], name=f"−VaR {confidence:.0%} prévue", mode="lines"))
+    figure.add_trace(go.Scatter(x=hits.index, y=hits["return"], name="Dépassement", mode="markers",
+                                marker={"color": "#d62728", "size": 6}))
+    figure.update_layout(title=f"{symbol} — dépassements de la VaR {METHOD_LABELS[method].lower()} {confidence:.0%}",
+                         yaxis_title="Rendement", yaxis_tickformat=".1%", hovermode="x unified")
+    st.plotly_chart(figure, width="stretch")
+
+    yearly = series.groupby(series.index.year)["exceedance"].agg(["size", "sum"])
+    yearly.columns = ["jours", "dépassements"]
+    yearly["attendus"] = (yearly["jours"] * (1 - confidence)).round(1)
+    st.dataframe(yearly.T, width="stretch")
+    st.caption(
+        f"Période évaluée {result.evaluation_start} → {result.evaluation_end} · fenêtre glissante {result.window} "
+        f"rendements · dépassement = rendement < −VaR · Kupiec POF, χ²(1), bilatéral. "
+        "Kupiec ne teste pas le regroupement des dépassements dans le temps."
+    )
 
 
 def _display_comparison(catalog: pd.DataFrame, data: pd.DataFrame, symbol: str) -> None:
