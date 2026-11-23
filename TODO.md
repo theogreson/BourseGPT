@@ -160,7 +160,7 @@ for every row; names of NRJ, DIS, EEE, SAC; sector of T2S, NRJ, DIS.
       delete or move `boursegpt_project_architecture.md` to `docs/archive/`
       (it promises real-time ticks, order books, GBM synthetic fallback, IsolationForest,
       Qdrant/LangGraph — none planned for now).
-- [ ] README: remove the "119 CSV files validated" claim; describe `data/` layout, the
+- [x] README: remove the "119 CSV files validated" claim; describe `data/` layout, the
       download command, the liquidity caveat, and what is **not** implemented.
 - [ ] Never implement the synthetic-data fallback in the risk path.
 
