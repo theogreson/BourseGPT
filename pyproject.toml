@@ -14,8 +14,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "httpx>=0.27"]
 dashboard = ["streamlit>=1.50", "plotly>=5.24"]
+api = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
+db = ["psycopg[binary]>=3.2"]
 ingest = ["tvdatafeed @ git+https://github.com/rongardF/tvdatafeed.git"]
 
 [tool.pytest.ini_options]

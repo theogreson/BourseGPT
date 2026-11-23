@@ -174,8 +174,83 @@ for every row; names of NRJ, DIS, EEE, SAC; sector of T2S, NRJ, DIS.
 
 ---
 
-## 10. Later — only after 1–9 are green
+## 10. Secure cloud deployment — Mini Projet 4 (Azure, ~1 week)
 
-- [ ] FastAPI: `/health`, `/market/prices/{symbol}`, `/risk/summary/{symbol}` with Pydantic
-      models exposing data status.
+Goal: deploy BourseGPT on Azure with HTTPS, a cloud firewall and access control.
+Account: Azure for Students ($100 credit, started 2026-11-23).
+
+**Decision 2026-11-23 — no pfSense VM.** The brief lists one, but on Azure the NSGs already do
+stateful port/IP filtering; pfSense is not free on the Azure Marketplace and would only duplicate
+them. Firewalling = NSG per subnet + `ufw` on each VM (defense in depth).
+**Tell the teacher and justify it in the report.**
+
+```
+Internet
+   │  NSG-web: 443 + 80 (redirect / Let's Encrypt) from anywhere, 22 from my IP only
+   ▼
+VM1 – Docker server (public IP)
+   ├─ Nginx      HTTPS, HTTP→HTTPS, login, security headers
+   ├─ Streamlit  dashboard
+   └─ FastAPI    API
+   │  NSG-db: 5432 from the web subnet only, 22 from VM1 only
+   ▼
+VM2 – PostgreSQL (no public IP)
+```
+
+### 10a. Local stack with Docker Compose (free — do first)
+
+- [x] FastAPI in `app/api/`: `/health`, `/market/prices/{symbol}`, `/risk/summary/{symbol}`;
+      Pydantic models exposing data status (source, last date, liquidity, risk `status`). Tests.
+- [x] PostgreSQL schema (instruments, prices, manifests) + loader `python -m app.data.load_db`.
+      App reads Postgres when `DATABASE_URL` is set, the CSVs otherwise (tests stay CSV-based).
+- [x] Dockerfiles (api, dashboard) + `docker-compose.yml`: `nginx`, `dashboard`, `api`, `db`.
+      Secrets in `.env` (gitignored), `.env.example` committed.
+- [x] Nginx: `/` → Streamlit (WebSocket `Upgrade`/`Connection` headers), `/api/` → FastAPI;
+      HTTP→HTTPS, self-signed cert locally, TLS 1.2/1.3 only, HSTS + security headers, login
+      (basic auth to start).
+
+**Done when:** `docker compose up` → `https://localhost` asks for a login, the dashboard and
+`/api/health` work, and the database port is not published on the host.
+✅ 2026-11-23 — 123 instruments / 277,326 rows loaded; 401 without login, HTTP→HTTPS 301, WebSocket 101,
+TLS 1.1 refused; db/api/dashboard ports closed on the host; api/dashboard have no internet route
+(internal networks, only nginx on `edge`); reader role cannot write or create. 74 tests pass.
+
+### 10b. Azure infrastructure
+
+- [ ] Budget alerts at $20 and $50; everything in one resource group `rg-boursegpt`, one allowed region.
+- [ ] VNet with two subnets (`web`, `db`), one NSG each; rules written as a table for the report.
+- [ ] VM1: free-tier B1s, Ubuntu LTS, static public IP + DNS label, SSH key only (password
+      login off), Docker installed, stack deployed.
+- [ ] VM2: no public IP, PostgreSQL listening on the private IP only, `pg_hba.conf` limited to
+      the web subnet with `scram-sha-256`; a read-only app user and a separate loader user.
+      Admin access via `ssh -J` through VM1.
+- [ ] `ufw` on both VMs, `unattended-upgrades`, `fail2ban` on VM1.
+- [ ] Habit: **Stop (deallocate)** both VMs from the portal when not working. No Azure Bastion (~$140/month).
+
+### 10c. Security layer
+
+- [ ] Domain (Azure DNS label or DuckDNS) + Let's Encrypt via certbot, automatic renewal.
+- [ ] Azure IAM: dedicated user / service principal scoped to `rg-boursegpt` with least-privilege
+      roles; MFA on; no secrets in git (Key Vault optional).
+- [ ] App access control: login in front of both dashboard and API — TradingView data must never
+      be public (see `docs/data_sources.md`). Upgrade path: oauth2-proxy.
+- [ ] Optional: TLS between VM1 and Postgres, nightly `pg_dump`.
+
+### 10d. Proof and report
+
+- [ ] `nmap` from outside: only 80/443 open (22 only from my IP).
+- [ ] SSL Labs grade (aim for A); certificate details screenshot.
+- [ ] Direct connection to VM2:5432 fails from the internet, works from VM1.
+- [ ] Unauthenticated request → 401 on both `/` and `/api/`.
+- [ ] Report: architecture diagram, NSG rules table, IAM roles, why no pfSense, screenshots,
+      actual cost, limits.
+- [ ] After grading: delete `rg-boursegpt` so the credit stops being spent.
+
+**Done when:** the app is reachable only over HTTPS behind a login, the database is unreachable
+from the internet, and every claim in the report has a test or screenshot behind it.
+
+---
+
+## 11. Later — only after 1–10 are green
+
 - [ ] RAG prototype on 5–10 AMMC reports with page-level citations and an abstention test set.

@@ -6,9 +6,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from app.data.calendar import DEFAULT_REFERENCE_SERIES, reference_calendar, rule_based_calendar
-from app.data.catalog import CATALOG_COLUMNS, DATA_DIR, load_catalog
-from app.data.normalization import load_market_csv
+from app.data.calendar import rule_based_calendar
+from app.data.catalog import CATALOG_COLUMNS
+from app.data.store import MarketStore, get_store
 from app.data.validation import ValidationReport, validate_market_data
 from app.risk.backtest import METHODS, BacktestResult, backtest_close
 from app.risk.portfolio import correlation_matrix, summarize_portfolio
@@ -33,18 +33,27 @@ BACKTEST_WINDOWS = (250, 500)
 METHOD_LABELS = {"historical": "Historique", "parametric": "Paramétrique"}
 
 
-def _mtime(path: str | Path) -> float:
-    """File modification time, passed to cached loaders so re-downloads invalidate the cache."""
+@st.cache_resource
+def _store() -> MarketStore:
+    """CSV files in data/, or PostgreSQL when DATABASE_URL is set (see app.data.store)."""
 
-    try:
-        return Path(path).stat().st_mtime
-    except OSError:
-        return 0.0
+    return get_store()
+
+
+@st.cache_data(show_spinner=False, ttl=10)
+def _version() -> str:
+    """Changes whenever the data changes; part of every cache key so re-downloads/reloads show up.
+
+    Cached for 10 s: one rerun asks for it once per instrument (up to ~120 times), and the
+    check costs a file scan or a database query.
+    """
+
+    return _store().version()
 
 
 @st.cache_data(show_spinner=False)
-def _catalog(mtimes: tuple[float, ...]) -> pd.DataFrame:
-    catalog = load_catalog()
+def _catalog(version: str) -> pd.DataFrame:
+    catalog = _store().catalog()
     # A long-running server can keep an older app.data.catalog in memory; never crash on a missing column.
     for column in CATALOG_COLUMNS:
         if column not in catalog.columns:
@@ -53,23 +62,23 @@ def _catalog(mtimes: tuple[float, ...]) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False)
-def _calendar(mtime: float) -> pd.DatetimeIndex | None:
-    return reference_calendar(DEFAULT_REFERENCE_SERIES)
+def _calendar(version: str) -> pd.DatetimeIndex | None:
+    return _store().calendar()
 
 
 def calendar() -> pd.DatetimeIndex | None:
-    return _calendar(_mtime(DEFAULT_REFERENCE_SERIES))
+    return _calendar(_version())
 
 
 @st.cache_data(show_spinner=False)
-def _load_instrument(path_string: str, symbol: str, mtime: float, calendar_mtime: float) -> tuple[pd.DataFrame, ValidationReport]:
-    data = load_market_csv(path_string, symbol=symbol, source="TradingView")
-    report = validate_market_data(data, calendar=calendar())
+def _load_instrument(symbol: str, version: str) -> tuple[pd.DataFrame, ValidationReport]:
+    data = _store().load(symbol)
+    report = validate_market_data(data, calendar=_calendar(version))
     return data, report
 
 
-def load_instrument(path: str | Path, symbol: str) -> tuple[pd.DataFrame, ValidationReport]:
-    return _load_instrument(str(path), symbol, _mtime(path), _mtime(DEFAULT_REFERENCE_SERIES))
+def load_instrument(symbol: str) -> tuple[pd.DataFrame, ValidationReport]:
+    return _load_instrument(symbol, _version())
 
 
 def main() -> None:
@@ -80,15 +89,19 @@ def main() -> None:
         "pas un conseil d'investissement."
     )
 
-    manifest_mtimes = tuple(_mtime(DATA_DIR / folder / "_manifest.csv") for folder in ("stock", "index")) + (
-        _mtime(DATA_DIR / "info.csv"),
-    )
-    catalog = _catalog(manifest_mtimes)
+    try:
+        catalog = _catalog(_version())
+    except Exception as error:  # database down or unreachable: say so instead of a stack trace
+        st.error(f"Source de données indisponible ({_store().name}) : {type(error).__name__}.")
+        return
     if catalog.empty:
-        st.error(
-            "Aucune donnée dans `data/`. Lancez `python -m app.data.tradingview --type Index` "
-            "puis `--type Stock --out data/stock`."
-        )
+        if _store().name == "postgres":
+            st.error("La base de données est vide. Chargez-la avec `python -m app.data.load_db`.")
+        else:
+            st.error(
+                "Aucune donnée dans `data/`. Lancez `python -m app.data.tradingview --type Index` "
+                "puis `--type Stock --out data/stock`."
+            )
         return
 
     view = st.sidebar.radio("Vue", VIEWS, key="view")
@@ -102,7 +115,7 @@ def main() -> None:
 
 def _instrument_view(catalog: pd.DataFrame) -> None:
     instrument = _select_instrument(catalog)
-    data, report = load_instrument(instrument["path"], instrument["symbol"])
+    data, report = load_instrument(instrument["symbol"])
     _display_sidebar_status(instrument, report)
 
     st.sidebar.markdown("### Période")
@@ -186,7 +199,7 @@ def _display_quality(instrument: pd.Series, report: ValidationReport, window_rep
         st.write(
             {
                 "source": instrument["source"],
-                "fichier": Path(instrument["path"]).name,
+                "stockage": Path(instrument["path"]).name if _value(instrument, "path", None) else "base PostgreSQL",
                 "récupéré_le": instrument["retrieved_at"],
                 "historique": f"{report.first_date} → {report.last_date} ({report.rows:,} séances)",
                 "couverture_historique": f"{report.coverage:.0%} ({report.missing_days} séances manquantes, {report.calendar_source})",
@@ -332,7 +345,7 @@ def _display_comparison(catalog: pd.DataFrame, data: pd.DataFrame, symbol: str, 
     )
     benchmark_row = indices.iloc[position]
     benchmark_symbol = benchmark_row["symbol"]
-    benchmark, _ = load_instrument(benchmark_row["path"], benchmark_symbol)
+    benchmark, _ = load_instrument(benchmark_symbol)
     benchmark = benchmark.loc[data.index.min() : data.index.max()]
 
     aligned = pd.concat(
@@ -380,14 +393,13 @@ def _sessions() -> pd.DatetimeIndex:
 
 
 def _liquidity_by_symbol(catalog: pd.DataFrame) -> dict[str, str]:
-    """Full-history liquidity status of every instrument (each load is cached on file mtime)."""
+    """Full-history liquidity status of every instrument (each load is cached on the data version)."""
 
-    return {row.symbol: load_instrument(row.path, row.symbol)[1].liquidity_status for row in catalog.itertuples()}
+    return {row.symbol: load_instrument(row.symbol)[1].liquidity_status for row in catalog.itertuples()}
 
 
 def _closes(catalog: pd.DataFrame, symbols) -> dict[str, pd.Series]:
-    rows = catalog.set_index("symbol")
-    return {symbol: load_instrument(rows.loc[symbol, "path"], symbol)[0]["close"] for symbol in symbols}
+    return {symbol: load_instrument(symbol)[0]["close"] for symbol in symbols}
 
 
 def _label(catalog: pd.DataFrame, liquidity: dict[str, str]):
@@ -473,7 +485,7 @@ def _portfolio_view(catalog: pd.DataFrame) -> None:
                                 line={"width": 2, "color": SERIES_COLORS[0]}))
     masi_row = catalog[catalog["symbol"] == "MASI"]
     if not masi_row.empty:
-        masi = load_instrument(masi_row.iloc[0]["path"], "MASI")[0]["close"]
+        masi = load_instrument("MASI")[0]["close"]
         before = masi[masi.index < wealth.index.min()]  # base 100 = close of the session before the first return
         if len(before):
             masi = masi.loc[wealth.index.min() : wealth.index.max()]

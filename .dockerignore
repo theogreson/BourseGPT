@@ -1,0 +1,16 @@
+# Only pyproject.toml, app/ and dashboard/ are copied into the image.
+.git
+.venv
+venv
+.env
+.env.*
+data
+docs
+tests
+deploy
+**/__pycache__
+**/*.pyc
+*.egg-info
+build
+.pytest_cache
+.claude
