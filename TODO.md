@@ -217,15 +217,31 @@ TLS 1.1 refused; db/api/dashboard ports closed on the host; api/dashboard have n
 
 ### 10b. Azure infrastructure
 
-- [ ] Budget alerts at $20 and $50; everything in one resource group `rg-boursegpt`, one allowed region.
-- [ ] VNet with two subnets (`web`, `db`), one NSG each; rules written as a table for the report.
-- [ ] VM1: free-tier B1s, Ubuntu LTS, static public IP + DNS label, SSH key only (password
-      login off), Docker installed, stack deployed.
-- [ ] VM2: no public IP, PostgreSQL listening on the private IP only, `pg_hba.conf` limited to
-      the web subnet with `scram-sha-256`; a read-only app user and a separate loader user.
-      Admin access via `ssh -J` through VM1.
-- [ ] `ufw` on both VMs, `unattended-upgrades`, `fail2ban` on VM1.
-- [ ] Habit: **Stop (deallocate)** both VMs from the portal when not working. No Azure Bastion (~$140/month).
+- [x] Budget alerts at $20 and $50; everything in one resource group `rg-boursegpt`, one allowed region.
+      `10b-budget.ps1`: $50/month on the subscription, e-mail at $20, $50 and forecast $50.
+- [x] VNet with two subnets (`web`, `db`), one NSG each; rules written as a table for the report.
+      `10b-network.ps1` prints the table.
+- [x] VM1: Ubuntu 24.04, static public IP + DNS label, SSH key only (password
+      login off), Docker installed, stack deployed (`10b-vms.ps1`, `cloud-init-web.yaml`, `10b-deploy-app.ps1`).
+      **Size change:** B1s and B2pts_v2 are not offered in spaincentral and B2ats_v2 is blocked in
+      zone 1 → both VMs are **B2ats_v2 in zone 2** (free meter: 750 h/month shared by the two VMs).
+      NICs created explicitly so `az vm create` does not add a NIC NSG with 22 open to the world.
+- [x] VM2: no public IP, PostgreSQL listening on the private IP only, `pg_hba.conf` limited to
+      the web subnet with `scram-sha-256` **and `hostssl`**; a read-only app user and a separate loader user
+      (`10b-db-roles.ps1`, passwords in gitignored `.env.azure`). Admin access via `ssh -J` through VM1.
+- [x] `ufw` on both VMs, `unattended-upgrades`, `fail2ban` on VM1.
+- [x] Container egress lock on VM1 (`docker-egress.sh`): the backend bridge can only reach
+      10.10.2.4:5432; no container reaches IMDS / wire server.
+- [x] Deallocation: portal auto-shutdown is not offered in spaincentral → systemd timer on VM1 at
+      22:00 UTC, VM1 managed identity with custom role **BourseGPT VM Deallocator** (read + deallocate
+      only) on the two VMs (`10b-auto-shutdown.ps1`). Still deallocate by hand when done. No Azure Bastion (~$140/month).
+- Home IP is dynamic: `10b-allow-my-ip.ps1` re-points the SSH rule.
+
+✅ 2026-11-29 — verified from outside: HTTP→HTTPS 301, `/` and `/api/` 401 without login, 200 with;
+TLS 1.1 refused; only 22/80/443 open (5432/8000/8501 closed). 123 instruments / 277,326 rows loaded
+into VM2. From the api container: VM2:5432 open, internet / IMDS / VM2:22 blocked; connection is
+`boursegpt_reader` over TLSv1.3; DELETE refused (read-only transaction). Identity: GET VM 200,
+start / runCommand / NSG read 403; sees only the two VMs.
 
 ### 10c. Security layer
 

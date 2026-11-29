@@ -17,7 +17,7 @@ ordre passé, aucune recommandation d'achat ou de vente.
 | Backtest | VaR glissante, test de Kupiec | fait |
 | Portefeuille | rendements alignés, VaR, drawdown, corrélations, vue sectorielle | fait |
 | API + Docker | FastAPI, PostgreSQL, Nginx HTTPS avec login (stack locale) | fait |
-| Déploiement Azure | réseau, VM, certificat Let's Encrypt, IAM (Mini Projet 4) | à faire |
+| Déploiement Azure | réseau, VM, base privée, verrou de sortie des conteneurs (Mini Projet 4) | fait ; Let's Encrypt et IAM à faire |
 | Documents (RAG) | rapports AMMC avec citations | plus tard |
 
 La feuille de route détaillée est dans [TODO.md](TODO.md).
@@ -238,7 +238,8 @@ Un test compare la lecture PostgreSQL à la lecture CSV. Il ne s'exécute que si
 
 Non implémenté :
 
-- déploiement sur Azure (en cours, voir [TODO.md](TODO.md), bloc 10) ;
+- certificat Let's Encrypt et IAM Azure (bloc 10c) : le site déployé utilise encore un
+  certificat auto-signé ; scripts de déploiement dans [deploy/azure/](deploy/azure/) ;
 - données intraday, temps réel, carnet d'ordres, spreads ;
 - dividendes et opérations sur titres (les prix TradingView sont ajustés sans détail) ;
 - données fondamentales, rapports PDF, moteur RAG ;
