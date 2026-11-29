@@ -250,18 +250,27 @@ start / runCommand / NSG read 403; sees only the two VMs.
       copies to `/opt/boursegpt-certs` and reloads nginx; `certbot.timer` renews.
       ✅ 2026-11-29 — issuer Let's Encrypt YE2, valid to 2027-02-27, TLS 1.3, strict curl (no `-k`) → 401,
       renewal dry-run OK.
-- [ ] Azure IAM: dedicated user / service principal scoped to `rg-boursegpt` with least-privilege
+- [x] Azure IAM: dedicated user / service principal scoped to `rg-boursegpt` with least-privilege
       roles; MFA on; no secrets in git (Key Vault optional).
-      Done: custom role **BourseGPT Operator** created (`10c-iam.ps1`).
-      Tenant is Abdesslam's (I'm a guest, Owner on the subscription) → he does, in the portal:
-      1. Entra ID → Propriétés → security defaults **Activé** + screenshot (MFA evidence);
-      2. create user `boursegpt-operator`, give me its **object ID**;
-      then `.\deploy\azure\10c-iam.ps1 -OperatorObjectId <id>`, sign in once as the operator
-      (password change + MFA), test allowed (list/deallocate/NSG rule) vs refused (delete VM,
-      runCommand, IAM) from a separate `AZURE_CONFIG_DIR`.
-- [ ] App access control: login in front of both dashboard and API — TradingView data must never
-      be public (see `docs/data_sources.md`). Upgrade path: oauth2-proxy.
-- [ ] Optional: TLS between VM1 and Postgres, nightly `pg_dump`.
+      Tenant is Abdesslam's (teammate; I'm a guest, both Owner on the subscription).
+      - Entra **security defaults enabled** (MFA for every account; screenshot). "Access management
+        for Azure resources" left at **No** (tenant admin does not inherit subscription access).
+      - User `boursegpt-operator` (object ID 63e569d0-…) with custom role **BourseGPT Operator**
+        (15 actions, `10c-iam.ps1`) on `rg-boursegpt` only. Accepted risk: NSG rule write (dynamic home IP).
+      - VM1 managed identity: **BourseGPT VM Deallocator** on the two VMs (10b).
+      - No secrets in git: `.env`, `.env.azure` gitignored; DB passwords never in cloud-init.
+      ✅ 2026-11-29 — `10c-test-operator.ps1` (separate az profile, operator signed in with MFA): 13/13.
+      Allowed: sees only rg-boursegpt, list VMs, update SSH rule, deallocate, start.
+      Refused (`AuthorizationFailed` + action): runCommand, extensions/write (SSH key reset),
+      virtualMachines/write, delete, NSG create, roleAssignments/write; role-assignment and budget
+      reads return nothing. Owners' Activity Log shows every operator action with `caller`.
+      Finding: **device-code sign-in blocked by security defaults** (AADSTS 530035) even with
+      the right password + MFA — browser sign-in required (screenshot).
+- [x] App access control: login in front of both dashboard and API — TradingView data must never
+      be public (see `docs/data_sources.md`). Nginx basic auth on every path (401 on `/` and `/api/`,
+      verified 10b). Upgrade path: oauth2-proxy (per-user accounts) — not done.
+- [ ] Optional: TLS between VM1 and Postgres (**done**: `hostssl` + `sslmode=require`, TLSv1.3
+      verified; certificate not verified by the client — snakeoil cert), nightly `pg_dump` (not done).
 
 ### 10d. Proof and report
 

@@ -42,8 +42,9 @@ $role = @{
         'Microsoft.Network/networkSecurityGroups/read'
         'Microsoft.Network/networkSecurityGroups/securityRules/read'
         'Microsoft.Network/networkSecurityGroups/securityRules/write'
-        'Microsoft.Insights/eventtypes/values/read'   # Activity Log
     )
+    # No Activity Log read: it is subscription-level, so an rg-scoped grant shows nothing.
+    # Auditing the operator is the Owners' job (they see every operator action as `caller`).
     NotActions       = @()
     AssignableScopes = @($rgScope)
 }
@@ -59,8 +60,9 @@ try {
 
 if ($OperatorObjectId) {
     for ($i = 1; ; $i++) {   # a new role definition takes a few seconds to replicate
-        $have = az role assignment list --assignee-object-id $OperatorObjectId --scope $rgScope --role $roleName --query 'length(@)' -o tsv 2>$null
-        if ($have -eq '1') { break }
+        # no 'length(@)': parentheses break az.cmd argument parsing on Windows
+        $have = @(az role assignment list --assignee $OperatorObjectId --scope $rgScope --role $roleName --query '[].id' -o tsv 2>$null)
+        if ($have.Count -ge 1 -and $have[0]) { break }
         az role assignment create --assignee-object-id $OperatorObjectId --assignee-principal-type User `
             --role $roleName --scope $rgScope --only-show-errors -o none 2>$null
         if (-not $LASTEXITCODE) { break }

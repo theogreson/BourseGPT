@@ -40,8 +40,9 @@ foreach ($vm in 'vm1-web', 'vm2-db') {
     $scope = "$rgScope/providers/Microsoft.Compute/virtualMachines/$vm"
     # New identities take a few seconds to replicate: retry.
     for ($i = 1; ; $i++) {
-        $have = az role assignment list --assignee $principal --scope $scope --role $roleName --query 'length(@)' -o tsv 2>$null
-        if ($have -eq '1') { break }
+        # no 'length(@)': parentheses break az.cmd argument parsing on Windows
+        $have = @(az role assignment list --assignee $principal --scope $scope --role $roleName --query '[].id' -o tsv 2>$null)
+        if ($have.Count -ge 1 -and $have[0]) { break }
         az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
             --role $roleName --scope $scope --only-show-errors -o none 2>$null
         if (-not $LASTEXITCODE) { break }
