@@ -24,6 +24,14 @@ services:
     environment:
       DATABASE_URL: postgresql://boursegpt_reader:${APP_DB_PASSWORD}@${DB_HOST:?set DB_HOST in .env}:5432/boursegpt?sslmode=require
 
+  # TODO 10c - Let's Encrypt. certbot runs on the host (webroot mode, deploy/azure/10c-letsencrypt.sh):
+  # it writes HTTP-01 challenges to /var/www/certbot and its deploy hook copies the certificate
+  # to /opt/boursegpt-certs, then reloads nginx. Until then nginx self-signs into that folder.
+  nginx:
+    volumes:
+      - /opt/boursegpt-certs:/etc/nginx/certs
+      - /var/www/certbot:/var/www/certbot:ro
+
 networks:
   backend:
     internal: false
