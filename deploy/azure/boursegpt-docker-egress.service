@@ -1,0 +1,13 @@
+[Unit]
+Description=BourseGPT: restrict container egress to PostgreSQL on VM2
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/boursegpt-docker-egress
+
+[Install]
+WantedBy=docker.service

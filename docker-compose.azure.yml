@@ -1,0 +1,31 @@
+# Azure overlay (TODO block 10b), used on VM1 only:
+#   docker compose -f docker-compose.yml -f docker-compose.azure.yml up -d --build
+# PostgreSQL runs on VM2 (10.10.2.4, private subnet), not in Docker. Connections require TLS
+# (pg_hba hostssl + sslmode=require) and SCRAM; DB_HOST and the passwords come from .env.
+#
+# The backend network can no longer be `internal` (it must route to VM2). Instead, the
+# boursegpt-docker-egress unit (deploy/azure/docker-egress.sh) only lets containers on this
+# bridge open connections to 10.10.2.4:5432 - still no route to the internet.
+
+services:
+  db:
+    profiles: [local-db]   # never started on Azure
+
+  loader:
+    depends_on: !reset {}
+    environment:
+      DATABASE_URL: postgresql://boursegpt_owner:${POSTGRES_PASSWORD}@${DB_HOST:?set DB_HOST in .env}:5432/boursegpt?sslmode=require
+
+  api:
+    environment:
+      DATABASE_URL: postgresql://boursegpt_reader:${APP_DB_PASSWORD}@${DB_HOST:?set DB_HOST in .env}:5432/boursegpt?sslmode=require
+
+  dashboard:
+    environment:
+      DATABASE_URL: postgresql://boursegpt_reader:${APP_DB_PASSWORD}@${DB_HOST:?set DB_HOST in .env}:5432/boursegpt?sslmode=require
+
+networks:
+  backend:
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.name: br-bgpt-back   # fixed name, matched by the egress rules
