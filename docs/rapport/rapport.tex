@@ -376,8 +376,8 @@ prévue est \cmd{oauth2-proxy}, avec des comptes individuels.
 
 \subsection{Azure : identités et rôles}
 
-\paragraph{Annuaire et MFA.} L'annuaire Microsoft Entra ID appartient au compte de mon binôme ; je
-suis invité dans cet annuaire et propriétaire de l'abonnement.
+\paragraph{Annuaire et MFA.} L'annuaire Microsoft Entra ID a été créé avec le compte de l'un de nous,
+qui en est l'administrateur ; l'autre y est invité. Nous sommes tous deux propriétaires de l'abonnement.
 \begin{itemize}
   \item Les \textbf{paramètres de sécurité par défaut} sont activés (figure~\ref{fig:security-defaults.png}) :
     MFA obligatoire pour tous les comptes et blocage des méthodes d'authentification héritées ou jugées
@@ -510,8 +510,8 @@ Affirmation & Test & Résultat \\
 \midrule
 Seuls 80/443 sont ouverts sur Internet ; 22 seulement depuis l'IP admin
   & balayage de ports depuis le domicile \emph{et} depuis un autre réseau (partage 4G)
-  & domicile : 22, 80, 443 ouverts ; 5432, 8000, 8501 et les autres fermés.
-    4G : \acompleter{résultat nmap} \\
+  & domicile (nmap 7.98) : 22, 80, 443 ouverts ; les 1\,024 autres ports testés, dont 5432, 8000
+    et 8501, filtrés sans réponse. 4G : \acompleter{résultat nmap} \\
 HTTP redirige vers HTTPS & \cmd{curl http://\ldots} & 301 vers \cmd{https://} \\
 Authentification sur tous les chemins & \cmd{curl} sans identifiants, mauvais mot de passe, bons identifiants
   & \cmd{/}, \cmd{/api/health}, \cmd{/api/docs} : 401 ; mauvais mot de passe : 401 ; identifiants : 200 \\
@@ -543,7 +543,26 @@ https://.../           (login)          -> 200
 -tls1_3  accepted: TLSv1.3 TLS_AES_256_GCM_SHA384
 \end{lstlisting}
 
-\acompleter{insérer la sortie nmap (domicile et 4G) une fois les deux balayages faits}
+\begin{lstlisting}[caption={Balayage nmap depuis l'adresse de l'administrateur (domicile), 29/11/2026.}]
+$ nmap -Pn -sT --reason -p 1-1024,5432,8000,8501 boursegpt-mp4.spaincentral.cloudapp.azure.com
+Nmap scan report for boursegpt-mp4.spaincentral.cloudapp.azure.com (68.221.172.253)
+Not shown: 1024 filtered tcp ports (no-response)
+PORT    STATE SERVICE REASON
+22/tcp  open  ssh     syn-ack
+80/tcp  open  http    syn-ack
+443/tcp open  https   syn-ack
+
+$ nmap -Pn -sT -sV -p 22,80,443 boursegpt-mp4.spaincentral.cloudapp.azure.com
+PORT    STATE SERVICE  VERSION
+22/tcp  open  ssh      OpenSSH 9.6p1 Ubuntu 3ubuntu13.20 (Ubuntu Linux; protocol 2.0)
+80/tcp  open  http     nginx
+443/tcp open  ssl/http nginx
+\end{lstlisting}
+Les ports fermés n'envoient aucune réponse (\emph{filtered}, \emph{no-response}) : le NSG ignore les
+paquets au lieu de les refuser, ce qui ne révèle rien à un attaquant. Nginx ne divulgue pas sa version
+(\cmd{server\_tokens off}).
+
+\acompleter{balayage depuis un autre réseau (partage 4G) : le port 22 doit apparaître \emph{filtered}}
 
 \capture[0.8\linewidth]{login.png}{Accès au site : demande d'identifiants (cadenas : certificat valide).}
 \capture[0.8\linewidth]{dashboard.png}{Tableau de bord après authentification.}

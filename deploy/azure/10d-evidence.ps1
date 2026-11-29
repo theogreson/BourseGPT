@@ -38,8 +38,15 @@ Write-Host '1. Port scan'
 Add-Section '1. Port scan from the internet' 'only 80/443 are reachable from anywhere; 22 only from the admin IP; 5432/8000/8501 never.'
 $nmap = (Get-Command nmap -ErrorAction SilentlyContinue).Source
 if (-not $nmap -and (Test-Path 'C:\Program Files (x86)\Nmap\nmap.exe')) { $nmap = 'C:\Program Files (x86)\Nmap\nmap.exe' }
+$docker = $false
+if (-not $nmap -and (Get-Command docker -ErrorAction SilentlyContinue)) { docker info *> $null; $docker = -not $LASTEXITCODE }
 if ($nmap) {
     Add-Block "nmap -Pn -sT --reason -p 1-1024,5432,8000,8501 $fqdn" (& $nmap -Pn -sT --reason -p '1-1024,5432,8000,8501' $fqdn 2>&1)
+    Add-Block "nmap -Pn -sT -sV -p 22,80,443 $fqdn" (& $nmap -Pn -sT -sV -p '22,80,443' $fqdn 2>&1 | Select-String 'PORT|/tcp|Service Info')
+} elseif ($docker) {
+    # Same nmap, in a container (no Npcap / admin needed on Windows); traffic leaves via this PC's IP.
+    Add-Block "nmap -Pn -sT --reason -p 1-1024,5432,8000,8501 $fqdn   (docker run instrumentisto/nmap)" (docker run --rm instrumentisto/nmap -Pn -sT --reason -p '1-1024,5432,8000,8501' $fqdn 2>&1 | Select-String -NotMatch '^(Unable to find|latest:|Digest:|Status:|[0-9a-f]{12}:)')
+    Add-Block "nmap -Pn -sT -sV -p 22,80,443 $fqdn   (docker)" (docker run --rm instrumentisto/nmap -Pn -sT -sV -p '22,80,443' $fqdn 2>&1 | Select-String 'PORT|/tcp|Service Info')
 } else {
     $ports = 21, 22, 23, 25, 53, 80, 110, 143, 443, 445, 3306, 3389, 5432, 6379, 8000, 8080, 8443, 8501
     $res = foreach ($p in $ports) {
