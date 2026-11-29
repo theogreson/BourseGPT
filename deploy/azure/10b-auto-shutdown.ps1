@@ -24,7 +24,8 @@ $role = @{
     AssignableScopes = @($rgScope)
 }
 $existing = az role definition list --custom-role-only true --name $roleName --scope $rgScope --query '[0].name' -o tsv
-if ($existing) { $role.Id = $existing }
+# Update expects the GUID in `name` and the display name in `roleName` (az CLI KeyError otherwise).
+if ($existing) { $role.Name = $existing; $role.roleName = $roleName }
 $tmp = New-TemporaryFile
 try {
     [IO.File]::WriteAllText($tmp, ($role | ConvertTo-Json -Depth 3))
