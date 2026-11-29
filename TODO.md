@@ -252,6 +252,13 @@ start / runCommand / NSG read 403; sees only the two VMs.
       renewal dry-run OK.
 - [ ] Azure IAM: dedicated user / service principal scoped to `rg-boursegpt` with least-privilege
       roles; MFA on; no secrets in git (Key Vault optional).
+      Done: custom role **BourseGPT Operator** created (`10c-iam.ps1`).
+      Tenant is Abdesslam's (I'm a guest, Owner on the subscription) → he does, in the portal:
+      1. Entra ID → Propriétés → security defaults **Activé** + screenshot (MFA evidence);
+      2. create user `boursegpt-operator`, give me its **object ID**;
+      then `.\deploy\azure\10c-iam.ps1 -OperatorObjectId <id>`, sign in once as the operator
+      (password change + MFA), test allowed (list/deallocate/NSG rule) vs refused (delete VM,
+      runCommand, IAM) from a separate `AZURE_CONFIG_DIR`.
 - [ ] App access control: login in front of both dashboard and API — TradingView data must never
       be public (see `docs/data_sources.md`). Upgrade path: oauth2-proxy.
 - [ ] Optional: TLS between VM1 and Postgres, nightly `pg_dump`.
