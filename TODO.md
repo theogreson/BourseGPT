@@ -280,6 +280,9 @@ start / runCommand / NSG read 403; sees only the two VMs.
 - [ ] Unauthenticated request → 401 on both `/` and `/api/`.
 - [ ] Report: architecture diagram, NSG rules table, IAM roles, why no pfSense, screenshots,
       actual cost, limits.
+      Draft: `docs/rapport/rapport.tex` (French, LaTeX, `latexmk -pdf`), 11 pages. Evidence:
+      `deploy/azure/10d-evidence.ps1` → `docs/evidence/`. Still to fill (red in the PDF): authors,
+      SSL Labs grade, nmap home + hotspot output, final cost, screenshots in `docs/rapport/figures/`.
 - [ ] After grading: delete `rg-boursegpt` so the credit stops being spent.
 
 **Done when:** the app is reachable only over HTTPS behind a login, the database is unreachable

@@ -1,0 +1,621 @@
+% Rapport Mini Projet 4 - Deploiement d'une application web securisee dans le cloud (BourseGPT)
+% Compilation :  cd docs/rapport ; latexmk -pdf rapport.tex
+% Les captures d'ecran vont dans docs/rapport/figures/ (noms attendus : voir \capture plus bas) ;
+% tant qu'un fichier manque, un cadre rouge indique son nom.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta,backgrounds,babel}  % babel: French makes : ; active
+\usepackage[hidelinks]{hyperref}
+
+\setlist{nosep,leftmargin=1.4em}
+\setlength{\parskip}{0.4em}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,rulecolor=\color{black!30},
+        columns=fullflexible,keepspaces=true,showstringspaces=false}
+
+% Capture d'ecran : l'image si elle existe, sinon un cadre qui dit quoi inserer.
+\newcommand{\capture}[3][0.85\linewidth]{%
+  \begin{figure}[htbp]\centering
+    \IfFileExists{figures/#2}{\fbox{\includegraphics[width=#1]{figures/#2}}}%
+      {\fbox{\parbox{#1}{\centering\vspace{1.6em}\textcolor{red}{Capture à insérer :
+       \texttt{figures/#2}}\vspace{1.6em}}}}
+    \caption{#3}\label{fig:#2}
+  \end{figure}}
+\newcommand{\acompleter}[1]{\textcolor{red}{[à compléter : #1]}}
+\newcommand{\cmd}[1]{\texttt{#1}}
+
+\newcommand{\fqdn}{\texttt{boursegpt-mp4.\allowbreak spaincentral.\allowbreak cloudapp.\allowbreak azure.com}}
+
+\title{\textbf{Mini Projet 4}\\[0.3em]
+       Déploiement d'une application web sécurisée dans le cloud\\[0.3em]
+       \large BourseGPT sur Microsoft Azure}
+\author{\acompleter{Prénom NOM} \and \acompleter{Prénom NOM}}
+\date{Novembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Nous avons déployé BourseGPT, un tableau de bord et une API d'analyse de risque sur les données
+historiques de la Bourse de Casablanca, sur Microsoft Azure (offre \emph{Azure for Students}).
+L'application n'est accessible qu'en HTTPS (certificat Let's Encrypt, TLS~1.2/1.3), derrière une
+authentification, sur une machine virtuelle frontale ; la base PostgreSQL est sur une seconde machine
+sans adresse IP publique. Le filtrage repose sur trois couches : groupes de sécurité réseau (NSG) Azure
+par sous-réseau, pare-feu \cmd{ufw} sur chaque machine et verrou de sortie des conteneurs. Les accès
+Azure suivent le moindre privilège (rôles personnalisés, MFA, identité managée). Chaque affirmation du
+rapport est vérifiée par un test reproductible (section~\ref{sec:preuves}) ; le coût réel au
+29/11/2026 est de 0,07~\$.
+\end{abstract}
+
+\tableofcontents
+
+%=====================================================================================
+\section{Contexte et objectifs}
+
+\paragraph{L'application.} BourseGPT télécharge les historiques quotidiens de 123 instruments de la
+Bourse des Valeurs de Casablanca (82 actions, 41 indices, 277\,326 cotations), contrôle leur qualité
+et calcule des indicateurs de risque (volatilité, VaR historique et paramétrique, backtest de Kupiec).
+Elle comprend trois services :
+\begin{itemize}
+  \item un tableau de bord \textbf{Streamlit} ;
+  \item une \textbf{API FastAPI} en lecture seule ;
+  \item une base \textbf{PostgreSQL} alimentée par un chargeur.
+\end{itemize}
+Les données proviennent de TradingView, dont les conditions interdisent la redistribution :
+\textbf{l'application ne doit jamais être publique}. C'est une exigence fonctionnelle, pas seulement
+une bonne pratique.
+
+\paragraph{Exigences du sujet.} HTTPS, pare-feu cloud (Security Groups), gestion des identités et des
+accès (IAM), reverse proxy Nginx, base de données, et la preuve que la sécurité fonctionne.
+
+\paragraph{Environnement.} Abonnement \emph{Azure for Students} (crédit de 100~\$, sans carte
+bancaire). Une stratégie Azure limite les déploiements à cinq régions européennes ; nous avons retenu
+\textbf{Spain Central}. Tout est dans un seul groupe de ressources, \cmd{rg-boursegpt}, ce qui permet
+de tout supprimer en une commande après l'évaluation.
+
+\paragraph{Démarche.} Nous avons d'abord construit la pile complète en local avec Docker Compose
+(mêmes réseaux, même Nginx, même base), puis transposé cette architecture sur Azure. Toute
+l'infrastructure est créée par des scripts versionnés (\cmd{deploy/azure/}, annexe~\ref{ann:scripts}),
+ce qui la rend reproductible et vérifiable.
+
+%=====================================================================================
+\section{Architecture}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    box/.style={draw,rounded corners=2pt,align=center,minimum height=2.2em,fill=white},
+    svc/.style={box,minimum width=2.3cm},
+    fw/.style={draw=red!70!black,thick,fill=red!6,rounded corners=2pt,align=center,minimum width=11cm},
+    arr/.style={-{Latex[length=2mm]},thick},
+    zone/.style={draw,dashed,rounded corners=4pt,inner sep=9pt}]
+
+  \node[box,minimum width=4cm] (inet) {Internet\\\footnotesize utilisateurs, administrateur (IP connue)};
+  \node[fw,below=0.6cm of inet] (nsgweb) {\textbf{NSG nsg-web} : 443, 80 depuis Internet ; 22 depuis l'IP de l'admin ; reste refusé};
+
+  \node[svc,below=1.6cm of nsgweb,xshift=-3.9cm] (nginx) {\textbf{Nginx}\\\footnotesize TLS, login, en-têtes};
+  \node[svc,right=0.5cm of nginx] (dash) {Streamlit\\\footnotesize tableau de bord};
+  \node[svc,right=0.5cm of dash] (api) {FastAPI\\\footnotesize API lecture seule};
+  \node[svc,right=0.5cm of api] (loader) {Chargeur\\\footnotesize ponctuel};
+  \node[above=0.12cm of loader.north east,anchor=south east,font=\footnotesize] (vm1t)
+       {\textbf{VM1 vm1-web} (10.10.1.4, IP publique, \cmd{ufw})};
+  \node[box,below=0.75cm of api,xshift=-0.4cm,minimum width=6.4cm,fill=orange!8] (egress)
+       {\footnotesize verrou de sortie (iptables) : seul 10.10.2.4, port 5432};
+  \node[zone,fit=(vm1t)(nginx)(dash)(api)(loader)(egress)] (vm1) {};
+  \node[zone,draw=blue!50,fit=(vm1),inner sep=4pt,label={[anchor=north east,blue!60!black,font=\footnotesize]south east:sous-réseau web 10.10.1.0/24}] (subweb) {};
+
+  \node[fw,below=0.9cm of subweb] (nsgdb) {\textbf{NSG nsg-db} : 5432 depuis le sous-réseau web ; 22 depuis VM1 ; reste refusé};
+  \node[svc,below=1.3cm of nsgdb,minimum width=5cm] (pg) {\textbf{PostgreSQL 16}\\\footnotesize écoute 10.10.2.4 ; \cmd{hostssl} + SCRAM ; rôles owner / reader};
+  \node[above=0.12cm of pg.north east,anchor=south east,font=\footnotesize] (vm2t)
+       {\textbf{VM2 vm2-db} (10.10.2.4, sans IP publique, \cmd{ufw})};
+  \node[zone,fit=(vm2t)(pg)] (vm2) {};
+  \node[zone,draw=blue!50,fit=(vm2),inner sep=4pt,label={[anchor=north east,blue!60!black,font=\footnotesize]south east:sous-réseau db 10.10.2.0/24}] {};
+
+  \draw[arr] (inet) -- (nsgweb);
+  \draw[arr] (nsgweb.south -| nginx.north) -- node[pos=0.12,right,font=\footnotesize]{HTTPS 443, SSH 22} (nginx.north);
+  \draw[arr] (nginx) -- (dash);
+  \draw[arr] (nginx.south) |- ++(0,-0.35) -| (api.south);
+  \draw[arr] (subweb.south) -- node[left,font=\footnotesize]{PostgreSQL 5432, TLS 1.3} (nsgdb);
+  \draw[arr] (nsgdb) -- (vm2);
+\end{tikzpicture}
+\caption{Architecture déployée (VNet \cmd{vnet-boursegpt}, 10.10.0.0/16, région Spain Central, zone 2).}
+\label{fig:archi}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+Élément & Configuration \\
+\midrule
+VM1 \cmd{vm1-web} & Ubuntu 24.04 LTS, Standard\_B2ats\_v2 (2 vCPU, 1 Go), disque Premium SSD 64 Go,
+  IP publique statique 68.221.172.253, nom DNS \fqdn ; Docker : Nginx, Streamlit, FastAPI, chargeur \\
+VM2 \cmd{vm2-db} & Ubuntu 24.04 LTS, Standard\_B2ats\_v2, Premium SSD 64 Go, \textbf{aucune IP publique},
+  PostgreSQL 16 (paquet Ubuntu) \\
+Réseau & VNet 10.10.0.0/16 ; sous-réseaux \cmd{web} 10.10.1.0/24 et \cmd{db} 10.10.2.0/24, un NSG chacun ;
+  IP privées fixes (10.10.1.4, 10.10.2.4) \\
+Accès admin & SSH par clé ed25519 (avec phrase secrète) vers VM1 ; VM2 uniquement par rebond
+  (\cmd{ssh -J}) via VM1 \\
+\bottomrule
+\end{tabularx}
+\caption{Composants.}
+\end{table}
+
+\paragraph{Choix de la taille des VM.} La taille gratuite habituelle (B1s) n'est pas proposée en Spain
+Central, et B2ats\_v2 y est bloquée en zone~1 pour notre abonnement. Les deux VM sont donc en
+\textbf{B2ats\_v2, zone~2}. Cette taille est couverte par les services gratuits de 12 mois (750~h par
+mois, partagées entre les deux VM), de même que les disques P6 de 64~Go et l'adresse IP publique.
+
+\paragraph{Flux autorisés.} Tout flux absent de ce tableau est refusé.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}llllL@{}}
+\toprule
+Source & Destination & Port & Contrôlé par & Raison \\
+\midrule
+Internet & VM1 & 443/tcp & nsg-web, ufw & application (HTTPS) \\
+Internet & VM1 & 80/tcp & nsg-web, ufw & redirection vers HTTPS, validation Let's Encrypt \\
+IP de l'admin & VM1 & 22/tcp & nsg-web, ufw (limité), fail2ban & administration \\
+Sous-réseau web & VM2 & 5432/tcp & nsg-db, ufw, \cmd{pg\_hba.conf} & base de données (TLS obligatoire) \\
+VM1 (10.10.1.4) & VM2 & 22/tcp & nsg-db, ufw & administration par rebond \\
+Conteneurs (VM1) & VM2 & 5432/tcp & iptables \cmd{BGPT-EGRESS} & seule sortie autorisée des conteneurs \\
+\bottomrule
+\end{tabularx}
+\caption{Matrice des flux.}
+\end{table}
+
+%=====================================================================================
+\section{Écart par rapport au sujet : pas de VM pfSense}
+\label{sec:pfsense}
+
+Le sujet propose une architecture à trois VM dont une VM pfSense en coupure. Nous ne l'avons pas
+déployée, pour les raisons suivantes :
+\begin{itemize}
+  \item \textbf{Redondance.} Sur Azure, le filtrage réseau est assuré par les NSG, des pare-feu à états
+    intégrés à la plateforme et appliqués à chaque sous-réseau. Une VM pfSense refiltrerait le même
+    trafic sans ajouter de règle qui ne puisse s'écrire dans un NSG.
+  \item \textbf{Coût et faisabilité.} L'image pfSense de la Marketplace Azure est payante (licence Netgate en plus
+    de la VM) et demanderait une troisième VM, du routage (tables de routes définies par l'utilisateur,
+    transfert IP) et une seconde carte réseau. Cela dépasse le cadre d'un crédit étudiant de 100~\$.
+    L'équivalent natif, Azure Firewall, coûte plusieurs centaines de dollars par mois.
+  \item \textbf{Défense en profondeur conservée.} Nous avons gardé plusieurs couches indépendantes :
+    \begin{enumerate}
+      \item NSG par sous-réseau (périmètre, géré par Azure) ;
+      \item \cmd{ufw} sur chaque VM (hôte) ;
+      \item règles iptables qui limitent ce que les conteneurs peuvent joindre en sortie ;
+      \item \cmd{pg\_hba.conf} côté base.
+    \end{enumerate}
+    Une erreur dans l'une d'elles est rattrapée par les autres.
+\end{itemize}
+\textbf{Ce que nous perdons} par rapport à pfSense : un IDS/IPS (Suricata/Snort) et une console
+centralisée des journaux de pare-feu (voir les limites, section~\ref{sec:limites}). Ce choix a été
+présenté à l'enseignant.
+
+%=====================================================================================
+\section{Réseau et pare-feu}
+
+\subsection{Groupes de sécurité réseau (NSG)}
+
+Un NSG est associé à chaque sous-réseau. Chacun se termine par une règle \emph{Deny-All-Inbound}
+(priorité 4000), qui passe avant les règles par défaut d'Azure. Celles-ci autorisent notamment tout le
+trafic interne au VNet (\emph{AllowVnetInBound}, priorité 65000) : sans notre règle de refus, n'importe
+quelle machine du VNet pourrait joindre VM2.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}rllllll@{}}
+\toprule
+NSG & Priorité & Nom & Accès & Proto & Source & Port \\
+\midrule
+nsg-web & 100 & Allow-HTTPS & Allow & TCP & Internet & 443 \\
+        & 110 & Allow-HTTP-redirect & Allow & TCP & Internet & 80 \\
+        & 120 & Allow-SSH-admin & Allow & TCP & IP admin/32 & 22 \\
+        & 4000 & Deny-All-Inbound & Deny & * & * & * \\
+\midrule
+nsg-db  & 100 & Allow-Postgres-from-web & Allow & TCP & 10.10.1.0/24 & 5432 \\
+        & 110 & Allow-SSH-from-VM1 & Allow & TCP & 10.10.1.4/32 & 22 \\
+        & 4000 & Deny-All-Inbound & Deny & * & * & * \\
+\bottomrule
+\end{tabular}
+\caption{Règles entrantes des NSG (sortie de \cmd{az network nsg rule list}).}
+\end{table}
+
+\paragraph{Piège évité.} Par défaut, \cmd{az vm create} crée un NSG \emph{sur la carte réseau} avec le
+port 22 ouvert à tout Internet. Nous créons les cartes réseau explicitement, sans NSG : seuls les NSG de
+sous-réseau ci-dessus s'appliquent.
+
+\paragraph{Adresse IP d'administration dynamique.} L'adresse de notre connexion domestique change
+régulièrement. Le script \cmd{10b-allow-my-ip.ps1} remplace la source de la règle SSH par l'adresse
+courante (/32). L'accès SSH n'est donc jamais ouvert à Internet, même temporairement.
+
+\subsection{Pare-feu des machines (ufw)}
+
+\begin{itemize}
+  \item \textbf{VM1} : entrées refusées par défaut ; 80 et 443 autorisés ; 22 en mode \cmd{limit}
+    (limitation du débit de connexion), complété par \cmd{fail2ban} sur SSH (bannissement d'une heure
+    après 5 échecs).
+  \item \textbf{VM2} : entrées refusées par défaut ; 22 depuis 10.10.1.4 uniquement ; 5432 depuis
+    10.10.1.0/24 uniquement.
+\end{itemize}
+Si une règle NSG était élargie par erreur, ces pare-feu d'hôte bloqueraient encore le trafic.
+
+\subsection{Verrou de sortie des conteneurs}
+
+En local, les conteneurs de l'API et du tableau de bord sont sur des réseaux Docker \emph{internes},
+sans route vers Internet. Sur Azure, le réseau \cmd{backend} doit atteindre VM2 et ne peut donc plus être
+interne. Pour conserver la garantie, un service systemd installe des règles dans la chaîne
+\cmd{DOCKER-USER}, que Docker évalue avant ses propres règles :
+\begin{lstlisting}
+-A DOCKER-USER -d 168.63.129.16/32 -j DROP          # wire server Azure
+-A DOCKER-USER -d 169.254.169.254/32 -j DROP        # IMDS (jetons d'identite managee)
+-A DOCKER-USER -i br-bgpt-back ! -o br-bgpt-back -j BGPT-EGRESS
+-A BGPT-EGRESS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+-A BGPT-EGRESS -d 10.10.2.4/32 -p tcp --dport 5432 -j RETURN
+-A BGPT-EGRESS -m limit --limit 6/min -j LOG --log-prefix "bgpt-egress-drop: "
+-A BGPT-EGRESS -j DROP
+\end{lstlisting}
+Un conteneur compromis ne peut ni télécharger d'outil, ni exfiltrer de données vers Internet, ni
+joindre le SSH de VM2. Il ne peut pas non plus interroger le service de métadonnées Azure pour voler le
+jeton de l'identité managée de VM1 (section~\ref{sec:iam}). Test depuis le conteneur de l'API :
+\cmd{10.10.2.4:5432} ouvert ; \cmd{1.1.1.1:443}, \cmd{169.254.169.254:80} et \cmd{10.10.2.4:22} bloqués.
+
+%=====================================================================================
+\section{Durcissement des serveurs}
+
+\subsection{Système}
+\begin{itemize}
+  \item \textbf{Configuration au premier démarrage} par \emph{cloud-init} (fichiers versionnés). Aucun
+    secret dans ces fichiers : les données personnalisées d'une VM sont lisibles depuis ses métadonnées.
+  \item \textbf{SSH} : connexion par clé uniquement (\cmd{passwordauthentication no}), pas de connexion
+    root, \cmd{maxauthtries 3}, pas de redirection d'agent. Le rebond (\cmd{AllowTcpForwarding}) n'est
+    autorisé que sur VM1.
+  \item \textbf{Mises à jour} de sécurité automatiques (\cmd{unattended-upgrades}) sur les deux VM.
+  \item \textbf{Docker} installé depuis le dépôt APT signé de Docker (pas le script d'installation
+    rapide) ; 2~Go de swap sur VM1 (1~Go de RAM).
+\end{itemize}
+
+\subsection{Conteneurs (VM1)}
+\begin{itemize}
+  \item seul Nginx publie des ports (80, 443) ; l'API, le tableau de bord et le chargeur n'en publient
+    aucun ;
+  \item utilisateur non root (UID 10001), système de fichiers racine en lecture seule, toutes les
+    capacités Linux retirées (\cmd{cap\_drop: ALL}), \cmd{no-new-privileges} ;
+  \item les données de marché ne sont pas intégrées à l'image (conditions TradingView) : le chargeur
+    les lit dans un volume en lecture seule ;
+  \item déploiement de la version validée (\cmd{git archive HEAD}), pas du répertoire de travail.
+\end{itemize}
+
+\subsection{Base de données (VM2)}
+\begin{itemize}
+  \item PostgreSQL n'écoute que sur \cmd{localhost} et 10.10.2.4 ;
+  \item règle unique dans \cmd{pg\_hba.conf} :
+    \cmd{hostssl boursegpt boursegpt\_owner,boursegpt\_reader 10.10.1.0/24 scram-sha-256}.
+    Elle impose TLS, SCRAM-SHA-256, ces deux rôles seulement, cette base seulement, depuis le
+    sous-réseau web seulement ;
+  \item \textbf{deux rôles} :
+    \begin{itemize}
+      \item \cmd{boursegpt\_owner}, propriétaire de la base, utilisé uniquement par le chargeur,
+        5 connexions maximum ;
+      \item \cmd{boursegpt\_reader}, utilisé par l'API et le tableau de bord : \cmd{SELECT} uniquement
+        et transactions en lecture seule par défaut, 20 connexions maximum ;
+    \end{itemize}
+  \item les mots de passe sont générés aléatoirement (32 caractères) et stockés dans \cmd{.env.azure},
+    exclu de Git. Ils sont transmis à VM2 par \cmd{scp} via le rebond, jamais en ligne de commande, et
+    le fichier SQL est détruit (\cmd{shred}) après usage.
+\end{itemize}
+Vérification depuis le conteneur de l'API :
+\begin{itemize}
+  \item rôle utilisé : \cmd{boursegpt\_reader} ;
+  \item chiffrement : TLSv1.3, suite \cmd{TLS\_AES\_256\_GCM\_SHA384} ;
+  \item un \cmd{DELETE} est refusé : \cmd{ReadOnlySqlTransaction}.
+\end{itemize}
+
+%=====================================================================================
+\section{HTTPS}
+
+\subsection{Certificat}
+Le certificat est délivré par \textbf{Let's Encrypt} pour \fqdn{} :
+\begin{itemize}
+  \item \cmd{certbot} en mode \emph{webroot} : Nginx continue de servir le défi HTTP-01 sur le port 80
+    pendant l'émission ;
+  \item clé ECDSA, émetteur YE2, valide du 29/11/2026 au 27/02/2027 ;
+  \item renouvellement automatique par \cmd{certbot.timer}, deux fois par jour. Un \emph{deploy hook}
+    copie le nouveau certificat vers Nginx et recharge sa configuration sans coupure. La simulation
+    \cmd{certbot renew -{}-dry-run} réussit ;
+  \item aucune adresse e-mail n'est enregistrée chez Let's Encrypt (le renouvellement est automatique).
+\end{itemize}
+
+\subsection{Configuration TLS et en-têtes}
+\begin{itemize}
+  \item protocoles TLS 1.2 et 1.3 uniquement ; suites ECDHE avec chiffrement authentifié (AES-GCM,
+    ChaCha20-Poly1305) ; tickets de session désactivés ;
+  \item HTTP (80) redirige vers HTTPS (301), sauf le chemin du défi Let's Encrypt ;
+  \item en-têtes, présents aussi sur les pages d'erreur :
+    \begin{itemize}
+      \item \cmd{Strict-Transport-Security: max-age=31536000} ;
+      \item \cmd{X-Content-Type-Options: nosniff} ;
+      \item \cmd{X-Frame-Options: DENY} ;
+      \item \cmd{Referrer-Policy: no-referrer} ;
+      \item \cmd{Permissions-Policy} ;
+      \item \cmd{Content-Security-Policy: frame-ancestors 'none'} ;
+    \end{itemize}
+    \cmd{server\_tokens off} masque la version de Nginx ;
+  \item limitation de débit : 10 requêtes/s par IP sur l'API, 30 requêtes/s sur le tableau de bord.
+\end{itemize}
+
+\capture{ssllabs.png}{Résultat SSL Labs pour \fqdn{} (note \acompleter{A ou A+}).}
+
+%=====================================================================================
+\section{Contrôle d'accès}
+\label{sec:iam}
+
+\subsection{Application}
+Nginx exige une authentification (HTTP Basic, mot de passe haché en APR1) sur \emph{tous} les chemins :
+le tableau de bord (\cmd{/}) comme l'API (\cmd{/api/}) et sa documentation (\cmd{/api/docs}). L'en-tête
+\cmd{Authorization} est retiré avant de transmettre la requête à l'application. Le conteneur Nginx
+refuse de démarrer si les identifiants ne sont pas définis.
+
+Il s'agit d'un compte unique partagé : c'est la principale limite (section~\ref{sec:limites}). L'évolution
+prévue est \cmd{oauth2-proxy}, avec des comptes individuels.
+
+\subsection{Azure : identités et rôles}
+
+\paragraph{Annuaire et MFA.} L'annuaire Microsoft Entra ID appartient au compte de mon binôme ; je
+suis invité dans cet annuaire et propriétaire de l'abonnement.
+\begin{itemize}
+  \item Les \textbf{paramètres de sécurité par défaut} sont activés (figure~\ref{fig:security-defaults.png}) :
+    MFA obligatoire pour tous les comptes et blocage des méthodes d'authentification héritées ou jugées
+    risquées.
+  \item L'option « Gestion de l'accès pour les ressources Azure » est restée à \emph{Non} : l'administrateur
+    de l'annuaire n'hérite pas automatiquement d'un accès à l'abonnement.
+\end{itemize}
+
+\capture{security-defaults.png}{Paramètres de sécurité par défaut activés dans Microsoft Entra ID.}
+
+\paragraph{Principe.} Les comptes \emph{Owner} ne servent qu'aux modifications d'infrastructure.
+L'exploitation courante passe par un compte dédié aux droits réduits. Les automatisations utilisent une
+identité managée, sans aucun secret stocké.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}llL@{}}
+\toprule
+Identité & Rôle & Portée et usage \\
+\midrule
+Les deux membres du binôme & Owner & abonnement ; changements d'infrastructure, avec MFA \\
+\cmd{boursegpt-operator} (utilisateur Entra ID) & BourseGPT Operator & groupe \cmd{rg-boursegpt} ;
+  exploitation courante \\
+Identité managée de VM1 & BourseGPT VM Deallocator & les deux VM uniquement ; arrêt nocturne \\
+\bottomrule
+\end{tabularx}
+\caption{Attributions de rôles (sortie de \cmd{az role assignment list -{}-all}).}
+\end{table}
+
+\paragraph{Rôle « BourseGPT Operator ».} Rôle personnalisé de 15 actions. Il permet de :
+\begin{itemize}
+  \item lire les ressources du groupe ;
+  \item démarrer, redémarrer et désallouer les VM ;
+  \item modifier une règle NSG, pour mettre à jour l'adresse IP d'administration.
+\end{itemize}
+Il ne permet pas de :
+\begin{itemize}
+  \item créer, modifier ou supprimer une ressource ;
+  \item exécuter une commande dans une VM (\emph{Run Command}, qui donne un accès root) ;
+  \item installer une extension, par exemple pour réinitialiser une clé SSH ;
+  \item lire ou modifier les attributions de rôles ;
+  \item lire le budget.
+\end{itemize}
+Le rôle intégré \emph{Virtual Machine Contributor} a été écarté : il autorise \emph{Run Command}, donc
+un accès root à la VM de la base.
+
+\paragraph{Tests du rôle.} Le script \cmd{10c-test-operator.ps1} se connecte en tant qu'opérateur
+(avec MFA) dans un profil Azure CLI séparé. Il exécute 13 opérations : 13/13 résultats conformes. Les
+opérations sur des ressources sensibles visent des noms inexistants ou des modifications inoffensives,
+pour ne rien casser si le rôle était mal configuré.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}LlL@{}}
+\toprule
+Opération (en tant qu'opérateur) & Résultat & Permission manquante \\
+\midrule
+Lister les groupes de ressources & autorisé & ne voit que \cmd{rg-boursegpt} \\
+Lister les VM et leur état & autorisé & -- \\
+Mettre la règle SSH sur l'IP courante & autorisé & -- \\
+Désallouer puis démarrer \cmd{vm2-db} & autorisé & -- \\
+Run Command sur \cmd{vm2-db} & \textbf{refusé} & \cmd{virtualMachines/runCommand/action} \\
+Réinitialiser une clé SSH (extension) & \textbf{refusé} & \cmd{virtualMachines/extensions/write} \\
+Modifier une VM (étiquette) & \textbf{refusé} & \cmd{virtualMachines/write} \\
+Supprimer une VM & \textbf{refusé} & \cmd{virtualMachines/delete} \\
+Créer une ressource (NSG) & \textbf{refusé} & \cmd{networkSecurityGroups/write} \\
+S'attribuer un rôle & \textbf{refusé} & \cmd{roleAssignments/write} \\
+Lire les attributions de rôles & \textbf{vide} & \cmd{roleAssignments/read} \\
+Lire le budget & \textbf{refusé} & \cmd{Microsoft.Consumption} \\
+\bottomrule
+\end{tabularx}
+\caption{Résultats des tests du compte opérateur (29/11/2026).}
+\end{table}
+
+\capture[0.75\linewidth]{operator-runcommand.png}{Portail, compte opérateur : \emph{Run Command} indisponible sur \cmd{vm2-db}.}
+\capture[0.75\linewidth]{operator-iam-denied.png}{Portail, compte opérateur : lecture des attributions de rôles refusée.}
+
+\paragraph{Traçabilité.} Les propriétaires voient chaque action de l'opérateur dans le journal
+d'activité Azure, avec son identité comme \emph{caller} (modification de règle NSG, désallocation, etc.).
+
+\paragraph{Constat : connexion par code d'appareil bloquée.} Lors des tests, la connexion de l'Azure CLI
+par code d'appareil (\cmd{az login -{}-use-device-code}) a été refusée avec le code \textbf{AADSTS 530035},
+alors que le mot de passe et la MFA étaient corrects (figure~\ref{fig:aadsts-530035.png}). Les
+paramètres de sécurité par défaut bloquent ce flux, très utilisé dans les attaques par hameçonnage.
+Nous avons utilisé la connexion classique par navigateur.
+
+\capture[0.6\linewidth]{aadsts-530035.png}{Connexion par code d'appareil refusée par les paramètres de sécurité par défaut.}
+
+\paragraph{Risque accepté.} L'opérateur peut modifier les règles NSG, nécessaire car notre IP change.
+Il pourrait donc, en théorie, ouvrir un port. Azure ne permet pas de restreindre cette permission à une
+seule règle. Les modifications sont tracées dans le journal d'activité, et \cmd{ufw} sur les VM ne
+suivrait pas. Une stratégie Azure Policy refusant toute règle SSH ouverte à Internet supprimerait ce
+risque (amélioration possible).
+
+%=====================================================================================
+\section{Exploitation et coûts}
+
+\begin{itemize}
+  \item \textbf{Budget} de 50~\$ par mois sur l'abonnement, avec alertes e-mail à 20~\$, à 50~\$ et
+    sur prévision de dépassement de 50~\$.
+  \item \textbf{Arrêt automatique.} La fonction d'arrêt automatique du portail (DevTest Labs) n'existe pas
+    en Spain Central. Nous l'avons remplacée par un minuteur systemd sur VM1 qui, chaque soir à 22~h~00 UTC,
+    désalloue VM2 puis VM1. Il appelle l'API Azure Resource Manager avec un jeton de \textbf{l'identité
+    managée} de VM1, donc sans secret stocké. Le rôle personnalisé \emph{BourseGPT VM Deallocator} n'a
+    que deux actions (lire, désallouer) et ne s'applique qu'aux deux VM. Vérification : lecture d'une VM
+    autorisée (200) ; démarrage, Run Command et lecture d'un NSG refusés (403).
+  \item \textbf{Désallocation manuelle} en fin de session : une VM simplement arrêtée depuis le système
+    reste facturée, seule la désallocation arrête le compteur.
+  \item \textbf{Écartés pour leur coût} : Azure Bastion (environ 140~\$ par mois, remplacé par le rebond
+    SSH), Azure Firewall, passerelle NAT.
+\end{itemize}
+
+\paragraph{Coût réel} (API Cost Management, mois en cours au 29/11/2026) : Virtual Machines 0,00~\$,
+Storage 0,00~\$, Bandwidth 0,00~\$, Virtual Network 0,07~\$, soit \textbf{0,07~\$}. Presque tout est couvert par les
+services gratuits de 12 mois ; les 0,07~\$ correspondent au réseau (adresse IP publique).
+\acompleter{coût final à la date de remise}
+
+%=====================================================================================
+\section{Vérification}
+\label{sec:preuves}
+
+Les preuves sont produites par \cmd{deploy/azure/10d-evidence.ps1}, qui écrit un rapport horodaté dans
+\cmd{docs/evidence/}. L'adresse IP de l'administrateur y est masquée.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}LLL@{}}
+\toprule
+Affirmation & Test & Résultat \\
+\midrule
+Seuls 80/443 sont ouverts sur Internet ; 22 seulement depuis l'IP admin
+  & balayage de ports depuis le domicile \emph{et} depuis un autre réseau (partage 4G)
+  & domicile : 22, 80, 443 ouverts ; 5432, 8000, 8501 et les autres fermés.
+    4G : \acompleter{résultat nmap} \\
+HTTP redirige vers HTTPS & \cmd{curl http://\ldots} & 301 vers \cmd{https://} \\
+Authentification sur tous les chemins & \cmd{curl} sans identifiants, mauvais mot de passe, bons identifiants
+  & \cmd{/}, \cmd{/api/health}, \cmd{/api/docs} : 401 ; mauvais mot de passe : 401 ; identifiants : 200 \\
+TLS 1.0 et 1.1 refusés & \cmd{openssl s\_client -tls1 / -tls1\_1} (client autorisant les vieux protocoles)
+  & refus du serveur (\emph{alert protocol version}) ; TLS 1.2 et 1.3 acceptés \\
+Certificat de confiance & validation stricte par Windows, sans \cmd{-k} & Let's Encrypt YE2, ECDSA, jusqu'au 27/02/2027 \\
+Base injoignable depuis Internet & connexion à \fqdn{}, port 5432 ; adresses de VM2
+  & pas de connexion ; VM2 sans IP publique \\
+Base joignable depuis VM1, en TLS, en lecture seule & \cmd{pg\_isready} depuis VM1 ; requête depuis le conteneur de l'API
+  & connexions acceptées ; \cmd{boursegpt\_reader}, TLSv1.3 ; \cmd{DELETE} refusé \\
+Conteneurs sans accès à Internet ni aux métadonnées & connexions TCP depuis le conteneur de l'API
+  & seul \cmd{10.10.2.4:5432} ouvert \\
+Moindre privilège Azure & \cmd{10c-test-operator.ps1} & 13/13 conformes \\
+\bottomrule
+\end{tabularx}
+\caption{Synthèse des vérifications.}
+\end{table}
+
+\begin{lstlisting}[caption={Extrait de docs/evidence : codes HTTP et protocoles TLS.}]
+http://boursegpt-mp4.../            -> 301 -> https://boursegpt-mp4.../
+https://.../           (no login)       -> 401
+https://.../api/health (no login)       -> 401
+https://.../api/docs   (no login)       -> 401
+https://.../           (wrong password) -> 401
+https://.../           (login)          -> 200
+-tls1    refused by server: alert protocol version
+-tls1_1  refused by server: alert protocol version
+-tls1_2  accepted: TLSv1.2 ECDHE-ECDSA-AES256-GCM-SHA384
+-tls1_3  accepted: TLSv1.3 TLS_AES_256_GCM_SHA384
+\end{lstlisting}
+
+\acompleter{insérer la sortie nmap (domicile et 4G) une fois les deux balayages faits}
+
+\capture[0.8\linewidth]{login.png}{Accès au site : demande d'identifiants (cadenas : certificat valide).}
+\capture[0.8\linewidth]{dashboard.png}{Tableau de bord après authentification.}
+
+%=====================================================================================
+\section{Limites et améliorations}
+\label{sec:limites}
+
+\begin{itemize}
+  \item \textbf{Authentification applicative} : compte unique partagé (HTTP Basic). Il faudrait passer à
+    des comptes individuels avec MFA (\cmd{oauth2-proxy} devant Entra ID).
+  \item \textbf{Pas d'IDS/IPS ni de WAF} (ce qu'aurait apporté pfSense avec Suricata, ou Azure
+    Application Gateway avec WAF) ; pas de centralisation des journaux (Log Analytics, Sentinel), écartée
+    pour son coût.
+  \item \textbf{Certificat de la base non vérifié} : la connexion à PostgreSQL est chiffrée
+    (\cmd{sslmode=require}) mais le client ne vérifie pas le certificat, qui est auto-signé. Il faudrait
+    une petite autorité interne et \cmd{sslmode=verify-full}.
+  \item \textbf{Pas de sauvegarde} de la base : elle est reconstructible depuis les fichiers CSV, mais
+    un \cmd{pg\_dump} nocturne serait l'étape suivante.
+  \item \textbf{Disponibilité} : une seule zone, une instance de chaque service, 1~Go de RAM par VM ; pas
+    de haute disponibilité (hors du cadre d'un crédit étudiant).
+  \item \textbf{Droit de modifier les NSG} pour l'opérateur (risque accepté, voir section~\ref{sec:iam}) ;
+    à encadrer par Azure Policy.
+  \item \textbf{Comptes Owner} : deux comptes personnels propriétaires de l'abonnement ; dans une
+    organisation, l'accès Owner serait accordé à la demande et limité dans le temps (Privileged
+    Identity Management).
+\end{itemize}
+
+%=====================================================================================
+\section{Conclusion}
+
+BourseGPT est déployé sur Azure et n'est joignable qu'en HTTPS, derrière une authentification, avec
+un certificat reconnu et une configuration TLS moderne. La base de données n'a pas d'adresse publique :
+elle n'accepte que des connexions chiffrées, venant du sous-réseau web, avec des rôles au moindre
+privilège. Le filtrage est assuré par plusieurs couches indépendantes (NSG, \cmd{ufw}, verrou de
+sortie des conteneurs, \cmd{pg\_hba.conf}). Les accès Azure sont protégés par la MFA et des rôles
+personnalisés testés. Chaque affirmation est vérifiée par un test reproductible, et le coût est resté
+quasi nul grâce aux services gratuits et à la désallocation automatique.
+
+L'écart principal au sujet, l'absence de pfSense, est un choix motivé : sur Azure, les NSG assurent
+nativement ce filtrage. Les limites ci-dessus indiquent les étapes suivantes pour un service en
+production.
+
+%=====================================================================================
+\appendix
+\section{Scripts de déploiement}
+\label{ann:scripts}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.42\linewidth}L@{}}
+\toprule
+Fichier (\cmd{deploy/azure/}) & Rôle \\
+\midrule
+\cmd{10b-network.ps1} & VNet, sous-réseaux, NSG ; affiche le tableau des règles \\
+\cmd{10b-budget.ps1} & budget mensuel et alertes \\
+\cmd{10b-vms.ps1}, \cmd{cloud-init-web.yaml}, \cmd{cloud-init-db.yaml} & cartes réseau, IP publique,
+  VM et configuration au premier démarrage \\
+\cmd{10b-db-roles.ps1} & base, rôles PostgreSQL et mots de passe (\cmd{.env.azure}) \\
+\cmd{10b-deploy-app.ps1}, \cmd{docker-compose.azure.yml} & déploiement de l'application sur VM1 \\
+\cmd{docker-egress.sh} & verrou de sortie des conteneurs \\
+\cmd{10b-auto-shutdown.ps1}, \cmd{deallocate.sh} & rôle Deallocator, identité managée, minuteur nocturne \\
+\cmd{10b-allow-my-ip.ps1} & mise à jour de la règle SSH \\
+\cmd{10c-letsencrypt.ps1}, \cmd{certbot-deploy-hook.sh} & certificat Let's Encrypt et renouvellement \\
+\cmd{10c-iam.ps1}, \cmd{10c-test-operator.ps1} & rôle opérateur et ses tests \\
+\cmd{10d-evidence.ps1} & collecte des preuves \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Ordre de déploiement.} Réseau, budget, VM, rôles de la base, application, arrêt automatique,
+certificat, rôle opérateur, preuves. \textbf{Après l'évaluation} :
+\cmd{az group delete -n rg-boursegpt} supprime toutes les ressources et arrête toute consommation.
+
+\end{document}

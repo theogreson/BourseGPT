@@ -1,0 +1,10 @@
+# latexmk / pdflatex build files (rapport.pdf itself is kept)
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.toc
+*.lof
+*.lot
+*.synctex.gz
