@@ -1,0 +1,52 @@
+#cloud-config
+# VM2 (db subnet, no public IP): PostgreSQL 16 on the private IP only (TODO block 10b).
+# Runs once, at first boot. Roles and passwords are NOT set here (custom data is readable
+# from the VM metadata): run deploy/azure/10b-db-roles.ps1 afterwards.
+
+package_update: true
+package_upgrade: true
+packages:
+  - postgresql
+  - ufw
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-boursegpt.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      MaxAuthTries 3
+      X11Forwarding no
+      AllowAgentForwarding no
+      AllowTcpForwarding no
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  # Written after the postgresql package has created the cluster (defer).
+  - path: /etc/postgresql/16/main/conf.d/10-boursegpt.conf
+    defer: true
+    content: |
+      # Private IP only: never 0.0.0.0. VM2 has no public IP anyway.
+      listen_addresses = 'localhost,10.10.2.4'
+      password_encryption = scram-sha-256
+      # Ubuntu ships a self-signed certificate; hostssl in pg_hba makes TLS mandatory.
+      ssl = on
+      log_connections = on
+      log_disconnections = on
+      max_connections = 50
+      shared_buffers = 128MB
+
+runcmd:
+  # Only the two application roles, only the boursegpt database, only from the web subnet,
+  # only over TLS, only with SCRAM. Everything else falls through to the default local rules.
+  - echo "hostssl boursegpt boursegpt_owner,boursegpt_reader 10.10.1.0/24 scram-sha-256" >> /etc/postgresql/16/main/pg_hba.conf
+  - systemctl restart postgresql
+  # Host firewall (second layer behind nsg-db).
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow from 10.10.1.4 to any port 22 proto tcp
+  - ufw allow from 10.10.1.0/24 to any port 5432 proto tcp
+  - ufw --force enable
+  - systemctl restart ssh
