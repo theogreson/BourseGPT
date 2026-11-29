@@ -15,4 +15,10 @@ iptables -A BGPT-EGRESS -j DROP
 
 iptables -C DOCKER-USER -i "$BRIDGE" ! -o "$BRIDGE" -j BGPT-EGRESS 2>/dev/null \
     || iptables -I DOCKER-USER 1 -i "$BRIDGE" ! -o "$BRIDGE" -j BGPT-EGRESS
+
+# No container (nginx included) may reach the Azure metadata endpoint or wire server:
+# IMDS hands out VM1's managed-identity token (see deallocate.sh).
+for ip in 169.254.169.254 168.63.129.16; do
+    iptables -C DOCKER-USER -d "$ip" -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -d "$ip" -j DROP
+done
 echo "boursegpt: egress from $BRIDGE limited to $DB:5432"

@@ -1,0 +1,10 @@
+[Unit]
+Description=BourseGPT: nightly deallocation at 22:00 UTC (23:00 Morocco)
+
+[Timer]
+OnCalendar=*-*-* 22:00:00 UTC
+# Not persistent: a VM started in the morning must not "catch up" a missed shutdown.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

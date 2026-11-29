@@ -1,0 +1,8 @@
+[Unit]
+Description=BourseGPT: deallocate both VMs (managed identity, least-privilege role)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/boursegpt-deallocate
