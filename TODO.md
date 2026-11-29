@@ -245,7 +245,11 @@ start / runCommand / NSG read 403; sees only the two VMs.
 
 ### 10c. Security layer
 
-- [ ] Domain (Azure DNS label or DuckDNS) + Let's Encrypt via certbot, automatic renewal.
+- [x] Domain (Azure DNS label or DuckDNS) + Let's Encrypt via certbot, automatic renewal.
+      `10c-letsencrypt.ps1`: certbot webroot on VM1 (nginx keeps serving), ECDSA key, deploy hook
+      copies to `/opt/boursegpt-certs` and reloads nginx; `certbot.timer` renews.
+      ✅ 2026-11-29 — issuer Let's Encrypt YE2, valid to 2027-02-27, TLS 1.3, strict curl (no `-k`) → 401,
+      renewal dry-run OK.
 - [ ] Azure IAM: dedicated user / service principal scoped to `rg-boursegpt` with least-privilege
       roles; MFA on; no secrets in git (Key Vault optional).
 - [ ] App access control: login in front of both dashboard and API — TradingView data must never
